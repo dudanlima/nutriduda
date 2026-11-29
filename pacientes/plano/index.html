@@ -167,7 +167,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
   <p class="status" id="cardapio-status" role="status"></p>
   <div class="acoes" id="cardapio-acoes" style="margin-top:14px">
     <button class="btn" id="cardapio-salvar" type="button">Salvar alterações</button>
-    <button class="btn secundario" id="cardapio-exportar" type="button">Exportar / imprimir</button>
+    <button class="btn secundario" id="cardapio-exportar" type="button">Exportar PDF</button>
     <button class="btn secundario" id="cardapio-apagar" type="button">Apagar rascunho salvo</button>
   </div>
 </section>
@@ -821,13 +821,169 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       $('cardapio-status').textContent='Gere ou cole um cardápio antes de exportar.';
       return;
     }
-    var editor=$('cardapio-editor');
-    var alturaAnterior=editor.style.height;
-    editor.style.height=Math.max(editor.scrollHeight,420)+'px';
-    window.print();
-    setTimeout(function(){editor.style.height=alturaAnterior;},500);
+    gerarPdf();
   }
 
+  var FUNDO_PDF='../../ceu.jpg';
+  var PDF_SAGE=[0.478,0.506,0.424],PDF_TEXTO=[0.231,0.2,0.173],PDF_SUAVE=[0.647,0.545,0.443];
+  function pdfTxt(s){
+    var out='';
+    String(s).replace(/[\u2013\u2014]/g,'-').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').split('').forEach(function(ch){
+      var c=ch.charCodeAt(0);
+      out+=(c>=32&&c<128)||(c>159&&c<256)?ch:(c===10||c===13||c===9?' ':'?');
+    });
+    return out.replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
+  }
+  function bytesDe(s){var a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i)&255;return a;}
+  function montarPdf(objs){
+    var partes=[],pos=0,offs=[];
+    function push(a){partes.push(a);pos+=a.length;}
+    push(bytesDe('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'));
+    objs.forEach(function(o,i){
+      offs.push(pos);
+      push(bytesDe((i+1)+' 0 obj\n'));
+      if(o.stream!==undefined){
+        var sb=typeof o.stream==='string'?bytesDe(o.stream):o.stream;
+        push(bytesDe('<< '+o.dict+' /Length '+sb.length+' >>\nstream\n'));
+        push(sb);
+        push(bytesDe('\nendstream\nendobj\n'));
+      }else{
+        push(bytesDe('<< '+o.dict+' >>\nendobj\n'));
+      }
+    });
+    var xref=pos;
+    var x='xref\n0 '+(objs.length+1)+'\n0000000000 65535 f \n';
+    offs.forEach(function(o){x+=('0000000000'+o).slice(-10)+' 00000 n \n';});
+    x+='trailer\n<< /Size '+(objs.length+1)+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF';
+    push(bytesDe(x));
+    var total=new Uint8Array(pos),p=0;
+    partes.forEach(function(a){total.set(a,p);p+=a.length;});
+    return new Blob([total],{type:'application/pdf'});
+  }
+  function carregarFundo(){
+    return fetch(FUNDO_PDF).then(function(r){if(!r.ok)throw new Error('fundo');return r.blob();})
+      .then(function(blob){return new Promise(function(ok,falha){
+        var url=URL.createObjectURL(blob),img=new Image();
+        img.onload=function(){
+          var c=document.createElement('canvas');
+          var fator=Math.min(1,1600/img.naturalWidth);
+          c.width=Math.round(img.naturalWidth*fator);
+          c.height=Math.round(img.naturalHeight*fator);
+          c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+          URL.revokeObjectURL(url);
+          c.toBlob(function(jp){
+            if(!jp){falha(new Error('fundo'));return;}
+            jp.arrayBuffer().then(function(buf){ok({bytes:new Uint8Array(buf),w:c.width,h:c.height});});
+          },'image/jpeg',0.9);
+        };
+        img.onerror=function(){URL.revokeObjectURL(url);falha(new Error('fundo'));};
+        img.src=url;
+      });});
+  }
+  function quebrar(t,mx){
+    var out=[],linhaAtual='';
+    String(t).split(' ').forEach(function(p){
+      while(p.length>mx){
+        if(linhaAtual){out.push(linhaAtual);linhaAtual='';}
+        out.push(p.slice(0,mx));
+        p=p.slice(mx);
+      }
+      var teste=linhaAtual?linhaAtual+' '+p:p;
+      if(teste.length>mx){out.push(linhaAtual);linhaAtual=p;}
+      else linhaAtual=teste;
+    });
+    if(linhaAtual||!out.length)out.push(linhaAtual);
+    return out;
+  }
+  function montarPaginas(nome,texto){
+    var paginas=[],pag=null,y=0,LARG=475,TOPO=790,FUNDO_Y=60;
+    function novaPagina(){pag=[];paginas.push(pag);y=TOPO;}
+    function linha(t,fonte,tam,cor,recuo,espaco){
+      var mx=Math.floor((LARG-recuo)/(tam*0.46));
+      quebrar(t,mx).forEach(function(q){
+        if(y-tam*1.35<FUNDO_Y)novaPagina();
+        pag.push({f:fonte,s:tam,c:cor,x:55+recuo,y:y,t:q});
+        y-=tam*1.35;
+      });
+      y-=espaco||0;
+    }
+    novaPagina();
+    var d=new Date();
+    var hoje=String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear();
+    linha('Plano alimentar','F2',20,PDF_SAGE,0,4);
+    linha('Paciente: '+nome,'F2',13,PDF_TEXTO,0,2);
+    linha('Gerado em '+hoje,'F1',10,PDF_SUAVE,0,8);
+    if(atual&&atual.paciente===nome){
+      linha('Meta diária: '+atual.kcal+' kcal, proteínas '+atual.prot+' g, carboidratos '+atual.carb+' g, gorduras '+atual.gord+' g','F1',11,PDF_TEXTO,0,10);
+    }
+    texto.split(/\r?\n/).forEach(function(bruta){
+      var l=bruta.replace(/[*#_`]/g,'').replace(/^\s*[-•]\s*/,'').trim();
+      if(!l){y-=5;return;}
+      if(diaDeTitulo(l)){y-=6;linha(l.toUpperCase(),'F2',14,PDF_SAGE,0,4);return;}
+      if(l.indexOf('|')>=0){
+        var p=l.split('|'),g=(p[1]||'').trim();
+        linha(p[0].trim()+(g?': '+g+' g':''),'F1',11,PDF_TEXTO,14,0);
+        return;
+      }
+      if(!/\d/.test(l)&&/^(cafe|colacao|almoco|lanche|jantar|janta|ceia|pos|sobremesa)/.test(norm(l).toLowerCase())){
+        linha(l,'F2',12,PDF_TEXTO,0,2);
+        return;
+      }
+      linha(l,'F1',11,PDF_TEXTO,0,0);
+    });
+    return paginas;
+  }
+  function conteudoPagina(linhas,fundo){
+    var s='';
+    if(fundo){
+      var sc=Math.max(595/fundo.w,842/fundo.h),dw=fundo.w*sc,dh=fundo.h*sc;
+      s+='q '+dw.toFixed(2)+' 0 0 '+dh.toFixed(2)+' '+((595-dw)/2).toFixed(2)+' '+((842-dh)/2).toFixed(2)+' cm /Im1 Do Q\n';
+    }
+    s+='q /G1 gs 1 1 1 rg 40 40 515 762 re f Q\n';
+    linhas.forEach(function(l){
+      s+=l.c.map(function(v){return v.toFixed(3);}).join(' ')+' rg\nBT /'+l.f+' '+l.s+' Tf '+l.x.toFixed(2)+' '+l.y.toFixed(2)+' Td ('+pdfTxt(l.t)+') Tj ET\n';
+    });
+    return s;
+  }
+  function construirPdf(paginas,fundo){
+    var objs=[];
+    var kids=paginas.map(function(_,k){return (7+2*k)+' 0 R';}).join(' ');
+    objs.push({dict:'/Type /Catalog /Pages 2 0 R'});
+    objs.push({dict:'/Type /Pages /Kids ['+kids+'] /Count '+paginas.length});
+    objs.push({dict:'/Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding'});
+    objs.push({dict:'/Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding'});
+    objs.push({dict:'/Type /ExtGState /ca 0.9 /CA 0.9'});
+    if(fundo)objs.push({dict:'/Type /XObject /Subtype /Image /Width '+fundo.w+' /Height '+fundo.h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode',stream:fundo.bytes});
+    else objs.push({dict:'/Type /Dummy'});
+    paginas.forEach(function(pag,k){
+      var res='/Font << /F1 3 0 R /F2 4 0 R >> /ExtGState << /G1 5 0 R >>'+(fundo?' /XObject << /Im1 6 0 R >>':'');
+      objs.push({dict:'/Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << '+res+' >> /Contents '+(8+2*k)+' 0 R'});
+      objs.push({dict:'',stream:conteudoPagina(pag,fundo)});
+    });
+    return montarPdf(objs);
+  }
+  function baixarBlob(blob,nomeArq){
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download=nomeArq.replace(/[\\\/:*?"<>|]/g,'-');
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1000);
+  }
+  function gerarPdf(){
+    var st=$('cardapio-status');
+    var texto=$('cardapio-editor').value.trim();
+    if(!texto){st.textContent='Gere ou cole um cardápio antes de exportar.';return;}
+    var nome=pacienteAtual()||'Paciente';
+    st.textContent='Gerando o PDF...';
+    carregarFundo().then(function(f){return f;},function(){return null;}).then(function(fundo){
+      var paginas=montarPaginas(nome,texto);
+      baixarBlob(construirPdf(paginas,fundo),'Plano alimentar - '+nome+'.pdf');
+      st.textContent=fundo?'PDF gerado com o fundo.':'PDF gerado, mas o arquivo de fundo não foi encontrado, então saiu sem ele.';
+    }).catch(function(err){
+      st.textContent='Não consegui gerar o PDF: '+(err.message||'erro.');
+    });
+  }
   function copiarPrompt(){
     var t=$('prompt-texto');
     t.select();
