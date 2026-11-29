@@ -32,6 +32,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
 .cartao h1{margin:0 0 10px;font-weight:normal;font-size:clamp(26px,4vw,38px);color:#7A816C}
 .cartao p{margin:0 0 14px;font-size:18px;line-height:1.5}
 .destaque{color:#AE6965;font-style:italic}
+.oculto{display:none!important}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:10px}
 .form label{display:flex;flex-direction:column;gap:6px;font-size:16px}
 .form input,.form select,.form textarea{font:inherit;font-size:16px;padding:10px;border:1px solid #A58B71;border-radius:8px;background:#FFFFFF;color:#3B332C;max-width:100%;width:100%}
@@ -67,8 +68,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
 .prompt{width:100%;min-height:200px;font:inherit;font-size:15px;padding:12px;border:1px solid #A58B71;border-radius:8px;background:#FFFFFF;color:#3B332C;resize:vertical}
 .aviso-privacidade{padding:12px;background:rgba(209,169,165,.22);border-left:4px solid #AE6965;border-radius:8px;font-size:15px;line-height:1.45}
 .status{margin-top:10px;color:#7A816C;font-style:italic;overflow-wrap:anywhere}
-#cardapio-editor{min-height:520px;line-height:1.5;white-space:pre-wrap}
-#cardapio-editor:disabled{background:#f5f2ed}
+#cardapio-editor{min-height:420px;line-height:1.5;white-space:pre-wrap}
 @media(max-width:700px){
   .app{flex-direction:column}
   aside,aside.recolhido{width:100%;padding:14px 16px}
@@ -82,7 +82,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
 }
 @media print{
   body{background:#fff!important}
-  body::before,aside,.cabecalho,#gerador-semanal,#pl-resultado,#cardapio-acoes{display:none!important}
+  body::before,aside,.cabecalho,#gerador-semanal,#prompt-box,#pl-resultado,#cardapio-acoes{display:none!important}
   .app,main{display:block!important;min-height:0!important;padding:0!important;margin:0!important}
   .cartao{box-shadow:none;border:0;border-radius:0;background:transparent;padding:0;margin:0}
 }
@@ -111,7 +111,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
 
 <section class="cartao">
   <h1>Plano alimentar</h1>
-  <p>Confira os dados da paciente, calcule as metas e use um modelo importado para gerar um rascunho de cardápio com a IA. Revise o resultado antes de salvar e exportar.</p>
+  <p>Confira os dados da paciente, calcule as metas e use um modelo importado para gerar o cardápio com a IA. Se a API não responder, use o prompt para outra IA.</p>
   <p class="vazio oculto" id="pl-aviso">Cadastre uma paciente primeiro, no painel, para montar o plano.</p>
   <div class="form">
     <label>Paciente<select id="pl-paciente"></select></label>
@@ -130,33 +130,40 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
 
 <section class="cartao" id="gerador-semanal">
   <h1>Gerar cardápio a partir de um modelo</h1>
-  <p>Escolha um modelo de um dia já importado. A IA usará a estrutura dele como referência para criar os dias solicitados.</p>
+  <p>Escolha um modelo de um dia já importado. O cardápio sai de segunda a domingo.</p>
   <div class="form">
     <label>Modelo importado
-      <select id="pl-modelo">
-        <option value="">Carregando modelos...</option>
-      </select>
+      <select id="pl-modelo"><option value="">Carregando modelos...</option></select>
     </label>
-    <label>Quantidade de dias
-      <input type="number" id="pl-dias" min="1" max="14" value="7">
+    <label>Quantidade de dias (até 7)
+      <input type="number" id="pl-dias" min="1" max="7" value="7">
     </label>
     <label class="largo">Preferências ou orientações adicionais
       <textarea id="pl-preferencias" placeholder="Ex.: evitar peixe; preferir preparações simples; não repetir a mesma proteína em dias seguidos. Não inclua nome, telefone ou outros dados que identifiquem a paciente."></textarea>
     </label>
   </div>
-  <p class="aviso-privacidade">Ao gerar, o modelo escolhido e dados clínicos necessários ao plano, como sexo, idade, peso, altura, objetivo, restrições e preferências, serão enviados à API do Gemini usando a chave salva e lançar os alimentos do dia escolhido na aba Refeições e alimentos lançados. O nome da paciente não é incluído automaticamente. O cardápio e os valores nutricionais gerados são estimativas para revisão profissional.</p>
+  <p class="aviso-privacidade">Ao gerar, o modelo escolhido e dados clínicos necessários ao plano, como sexo, idade, peso, altura, objetivo, restrições e preferências, serão enviados à API do Gemini usando a chave salva. O nome da paciente não é incluído. O cardápio e os valores nutricionais são estimativas para revisão profissional.</p>
   <div class="acoes" style="margin-top:16px">
     <button class="btn" id="pl-gerar" type="button">Gerar plano com IA</button>
+    <button class="btn secundario" id="pl-prompt-gerar" type="button">Gerar prompt para outra IA</button>
     <button class="btn secundario" id="pl-atualizar-modelos" type="button">Atualizar modelos</button>
   </div>
   <p class="status" id="pl-ia-status" role="status"></p>
 </section>
 
-<section class="cartao oculto" id="cardapio-box">
-  <h1 id="cardapio-titulo">Cardápio gerado</h1>
-  <label for="cardapio-editor">Plano alimentar editável</label>
-  <textarea class="prompt" id="cardapio-editor" aria-label="Plano alimentar editável"></textarea>
-  <label style="margin-top:10px">Dia do plano a lançar na aba de refeições<select id="cardapio-dia"></select></label>
+<section class="cartao oculto" id="prompt-box">
+  <h1>Prompt para outra IA</h1>
+  <textarea class="prompt" id="prompt-texto" readonly></textarea>
+  <div class="acoes" style="margin-top:12px">
+    <button class="btn" id="pl-copiar-prompt" type="button">Copiar prompt</button>
+  </div>
+  <p class="status" id="prompt-status" role="status"></p>
+</section>
+
+<section class="cartao" id="cardapio-box">
+  <h1>Rascunho do cardápio</h1>
+  <p>Cole aqui a resposta da IA, ou revise o texto gerado. Formato: SEGUNDA-FEIRA numa linha, depois cada refeição numa linha e os alimentos como "alimento | gramas".</p>
+  <textarea class="prompt" id="cardapio-editor" aria-label="Rascunho do cardápio" placeholder="SEGUNDA-FEIRA&#10;Café da manhã&#10;Pão integral | 50&#10;Ovo cozido | 100"></textarea>
   <p class="status" id="cardapio-status" role="status"></p>
   <div class="acoes" id="cardapio-acoes" style="margin-top:14px">
     <button class="btn" id="cardapio-salvar" type="button">Salvar alterações</button>
@@ -176,7 +183,10 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
   var MODELO_IA='gemini-2.5-flash';
   var MODELOS_KEY='modelos_alimentares';
   var CARDAPIOS_KEY='cardapios_gerados';
-  var CONFIG_KEY='gestor_configuracoes_nutri';
+  var LANC_DIAS_KEY='lancamentos_dias';
+  var REFEICOES=[['Café da manhã',0.20],['Lanche da manhã',0.10],['Almoço',0.30],['Lanche da tarde',0.10],['Jantar',0.25],['Ceia',0.05]];
+  var OBJ={emagrecimento:['Emagrecimento',-400,1.8],manutencao:['Manutenção',0,1.4],hipertrofia:['Hipertrofia',300,2.0]};
+  var DIAS=[['seg','Segunda-feira','SEGUNDA-FEIRA','segunda'],['ter','Terça-feira','TERÇA-FEIRA','terca'],['qua','Quarta-feira','QUARTA-FEIRA','quarta'],['qui','Quinta-feira','QUINTA-FEIRA','quinta'],['sex','Sexta-feira','SEXTA-FEIRA','sexta'],['sab','Sábado','SÁBADO','sabado'],['dom','Domingo','DOMINGO','domingo']];
 
   function $(id){return document.getElementById(id);}
   function ler(chave,alternativa){
@@ -192,20 +202,24 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
 
   var pacientes=ler('pacientes',[]);
   var planos=ler('planos',{});
-  var lanc=ler('lancamentos',{});
   var taco=ler('taco',[]);
   var cardapios=ler(CARDAPIOS_KEY,{});
+  var lancDia=ler(LANC_DIAS_KEY,null);
   if(!Array.isArray(pacientes))pacientes=[];
   if(!Array.isArray(taco))taco=[];
   if(!planos||typeof planos!=='object')planos={};
-  if(!lanc||typeof lanc!=='object')lanc={};
   if(!cardapios||typeof cardapios!=='object')cardapios={};
+  if(!lancDia||typeof lancDia!=='object'){
+    lancDia={};
+    var antigo=ler('lancamentos',{});
+    if(antigo&&typeof antigo==='object'){
+      Object.keys(antigo).forEach(function(k){
+        if(Array.isArray(antigo[k])&&antigo[k].length===REFEICOES.length)lancDia[k]={seg:antigo[k]};
+      });
+    }
+  }
 
-  var atual=null,buscas={},gramasV={},subs={};
-  var modelosDisponiveis=[];
-  var cardapioMeta=null;
-  var cardapioModeloNome='';
-  var cardapioDias=7;
+  var atual=null,buscas={},gramasV={},subs={},modelosDisponiveis=[],diaAtual='seg';
 
   function esc(t){
     var d=document.createElement('div');
@@ -216,17 +230,19 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
   function n(v){var x=parseFloat(String(v).replace(',','.'));return isNaN(x)?0:x;}
   function r1(x){return Math.round(x*10)/10;}
   function norm(s){return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
-
-  var REFEICOES=[['Café da manhã',0.20],['Lanche da manhã',0.10],['Almoço',0.30],['Lanche da tarde',0.10],['Jantar',0.25],['Ceia',0.05]];
-  var OBJ={emagrecimento:['Emagrecimento',-400,1.8],manutencao:['Manutenção',0,1.4],hipertrofia:['Hipertrofia',300,2.0]};
+  function nomeDia(k){var d=DIAS.filter(function(x){return x[0]===k;})[0];return d?d[1]:k;}
+  function novoDia(){return REFEICOES.map(function(){return [];});}
+  function contarItens(grupos){return grupos.reduce(function(s,a){return s+a.length;},0);}
 
   function pacienteAtual(){return $('pl-paciente').value||'';}
-  function lancDe(nome){
-    var l=lanc[nome];
-    if(!l||l.length!==REFEICOES.length){l=REFEICOES.map(function(){return [];});lanc[nome]=l;}
+  function pacAtivo(){return atual?atual.paciente:pacienteAtual();}
+  function lancDe(nome,dia){
+    if(!lancDia[nome]||typeof lancDia[nome]!=='object')lancDia[nome]={};
+    var l=lancDia[nome][dia];
+    if(!l||l.length!==REFEICOES.length){l=novoDia();lancDia[nome][dia]=l;}
     return l;
   }
-  function salvarLanc(){gravar('lancamentos',lanc);}
+  function salvarLanc(){gravar(LANC_DIAS_KEY,lancDia);}
   function totais(itens){
     return itens.reduce(function(t,x){t.kcal+=x.kcal;t.prot+=x.prot;t.carb+=x.carb;t.gord+=x.gord;return t;},{kcal:0,prot:0,carb:0,gord:0});
   }
@@ -253,10 +269,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     function col(re){for(var i=0;i<cab.length;i++)if(re.test(cab[i]))return i;return -1;}
     var iN=-1;
     for(var q=0;q<cab.length;q++){
-      if(/descri|alimento|nome/.test(cab[q])&&!/numer|codig|^id$|^cod/.test(cab[q])){
-        iN=q;
-        break;
-      }
+      if(/descri|alimento|nome/.test(cab[q])&&!/numer|codig|^id$|^cod/.test(cab[q])){iN=q;break;}
     }
     var iK=col(/kcal/);
     if(iK<0)iK=col(/energia/);
@@ -269,13 +282,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       var c=partir(linhas[r],sep);
       var nome=(c[iN]||'').trim();
       if(!nome)continue;
-      out.push({
-        nome:nome,
-        kcal:n(c[iK]),
-        prot:n(c[iP]),
-        carb:n(c[iC]),
-        gord:iL<0?0:n(c[iL])
-      });
+      out.push({nome:nome,kcal:n(c[iK]),prot:n(c[iP]),carb:n(c[iC]),gord:iL<0?0:n(c[iL])});
     }
     if(!out.length)throw new Error('Não encontrei alimentos no arquivo TACO.');
     return out;
@@ -289,6 +296,19 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     }
     return out;
   }
+  function achaTaco(nome){
+    var i=buscar(nome)[0];
+    if(i===undefined){
+      var pal=nome.split(/[ ,(]+/).filter(Boolean).slice(0,2).join(' ');
+      i=pal?buscar(pal)[0]:undefined;
+    }
+    return i;
+  }
+  function criarItem(nome,g){
+    var i=achaTaco(nome);
+    if(i!==undefined)return calcItem(taco[i],g);
+    return {nome:nome,g:g,kcal:0,prot:0,carb:0,gord:0,semTaco:true};
+  }
 
   function lerModelos(){
     var dados=ler(MODELOS_KEY,[]);
@@ -296,11 +316,8 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     if(dados&&Array.isArray(dados.modelos))return dados.modelos;
     return [];
   }
-
   function normalizarModelo(item,indice){
-    if(typeof item==='string'){
-      return {nome:'Modelo '+(indice+1),objetivo:'',conteudo:item};
-    }
+    if(typeof item==='string')return {nome:'Modelo '+(indice+1),objetivo:'',conteudo:item};
     if(!item||typeof item!=='object')return null;
     var nome=String(item.nome||item.titulo||item.name||('Modelo '+(indice+1)));
     var objetivo=String(item.objetivo||item.categoria||'');
@@ -308,7 +325,6 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     if(typeof conteudo!=='string')conteudo=JSON.stringify(conteudo,null,2);
     return {nome:nome,objetivo:objetivo,conteudo:String(conteudo)};
   }
-
   function carregarModelos(){
     var select=$('pl-modelo');
     modelosDisponiveis=lerModelos().map(normalizarModelo).filter(function(m){return m&&m.conteudo.trim();});
@@ -337,23 +353,8 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
   function carregarCardapioSalvo(){
     var nome=pacienteAtual();
     var salvo=nome?cardapios[nome]:null;
-    if(!salvo||!salvo.texto){
-      $('cardapio-box').classList.add('oculto');
-      $('cardapio-editor').value='';
-      $('cardapio-status').textContent='';
-      cardapioMeta=null;
-      cardapioModeloNome='';
-      cardapioDias=7;
-      return;
-    }
-    cardapioMeta=salvo;
-    cardapioModeloNome=salvo.modelo||'Modelo importado';
-    cardapioDias=Number(salvo.dias)||7;
-    $('cardapio-titulo').textContent='Cardápio salvo | '+nome;
-    $('cardapio-editor').value=salvo.texto;
-    atualizarSeletorDias(salvo.texto);
-    $('cardapio-box').classList.remove('oculto');
-    $('cardapio-status').textContent=salvo.atualizado?'Última alteração salva: '+salvo.atualizado:'Rascunho salvo e lançar os alimentos do dia escolhido na aba Refeições e alimentos lançados.';
+    $('cardapio-editor').value=salvo&&salvo.texto?salvo.texto:'';
+    $('cardapio-status').textContent=salvo&&salvo.atualizado?'Última alteração salva: '+salvo.atualizado:'';
   }
 
   function popular(){
@@ -431,33 +432,17 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       refs.push({nome:x[0],kcal:k,prot:pr,carb:c,gord:g});
     });
     atual={
-      paciente:pacienteAtual(),
-      objetivo:OBJ[ob][0],
-      sexo:sexo,
-      idade:idade,
-      peso:peso,
-      alt:alt,
-      fa:fa,
-      tmb:Math.round(tmb),
-      get:get,
-      kcal:kcal,
-      prot:prot,
-      carb:carb,
-      gord:gord,
-      refs:refs
+      paciente:pacienteAtual(),objetivo:OBJ[ob][0],sexo:sexo,idade:idade,peso:peso,alt:alt,fa:fa,
+      tmb:Math.round(tmb),get:get,kcal:kcal,prot:prot,carb:carb,gord:gord,refs:refs
     };
     mostrar(atual);
     return true;
   }
 
-  function render(){
-    if(atual)mostrar(atual);
-  }
+  function render(){if(atual)mostrar(atual);}
 
   function resultadosHTML(i,indices){
-    if(!taco.length){
-      return '<p class="vazio">Importe a tabela TACO em Configurações para buscar alimentos.</p>';
-    }
+    if(!taco.length)return '<p class="vazio">Importe a tabela TACO em Configurações para buscar alimentos.</p>';
     if(!buscas[i])return '';
     if(!indices.length)return '<p class="vazio">Nenhum alimento encontrado.</p>';
     return indices.map(function(t){
@@ -477,11 +462,11 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
   }
 
   function blocoRef(d,i){
-    var ref=d.refs[i],L=lancDe(d.paciente),itens=L[i];
+    var ref=d.refs[i],L=lancDe(d.paciente,diaAtual),itens=L[i];
     var t=totais(itens),q=buscas[i]||'',g=gramasV[i]||100;
     var lista=itens.map(function(it,j){
       var s=subs[i+'-'+j];
-      return '<div class="item"><span>'+esc(it.nome)+(it.est?' (estimativa da IA)':'')+' ('+Math.round(it.g)+' g): '+
+      return '<div class="item"><span>'+esc(it.nome)+(it.semTaco?' (sem valor na TACO: confira)':'')+' ('+Math.round(it.g)+' g): '+
         Math.round(it.kcal)+' kcal · P '+r1(it.prot)+' g · C '+r1(it.carb)+' g · G '+r1(it.gord)+' g</span>'+
         '<span><button class="mini" type="button" data-acao="subs" data-i="'+i+'" data-j="'+j+'">Substituições</button>'+
         '<button class="mini" type="button" data-acao="rem" data-i="'+i+'" data-j="'+j+'">Remover</button></span>'+
@@ -500,7 +485,11 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     if(!d||!d.refs)return;
     var r=$('pl-resultado');
     r.classList.remove('oculto');
-    var L=lancDe(d.paciente),todos=[].concat.apply([],L),tot=totais(todos);
+    var L=lancDe(d.paciente,diaAtual),tot=totais([].concat.apply([],L));
+    var opcoes=DIAS.map(function(x){
+      var c=contarItens(lancDe(d.paciente,x[0]));
+      return '<option value="'+x[0]+'"'+(x[0]===diaAtual?' selected':'')+'>'+x[1]+(c?' ('+c+' alimentos)':'')+'</option>';
+    }).join('');
     var linhas=d.refs.map(function(x,i){return blocoRef(d,i);}).join('');
     r.innerHTML='<h1>Plano de '+esc(d.paciente)+'</h1>'+
       '<p>Objetivo: <span class="destaque">'+esc(d.objetivo)+'</span></p>'+
@@ -512,8 +501,10 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       '<div class="caixa"><strong>'+d.gord+' g</strong><span>Gorduras</span></div>'+
       '</div>'+
       '<p>TMB estimada em '+d.tmb+' kcal, pela equação de Mifflin-St Jeor. As metas são estimativas iniciais e precisam ser avaliadas pela nutricionista.</p>'+
-      '<h2 class="sub">Refeições e alimentos lançados</h2>'+linhas+
-      '<p class="total">Total lançado no dia: <strong>'+Math.round(tot.kcal)+' kcal</strong> de '+d.kcal+
+      '<h2 class="sub">Refeições e alimentos lançados</h2>'+
+      '<div class="form"><label>Dia da semana (selecione para ajustar)<select id="lanc-dia">'+opcoes+'</select></label></div>'+
+      '<h3 class="sub">'+esc(nomeDia(diaAtual))+'</h3>'+linhas+
+      '<p class="total">Total lançado em '+esc(nomeDia(diaAtual))+': <strong>'+Math.round(tot.kcal)+' kcal</strong> de '+d.kcal+
       ' kcal · P '+r1(tot.prot)+' g de '+d.prot+' g · C '+r1(tot.carb)+' g de '+d.carb+
       ' g · G '+r1(tot.gord)+' g de '+d.gord+' g</p>';
   }
@@ -523,11 +514,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     if(!chave)return Promise.reject(new Error('A chave da IA não está salva. Configure a chave em Configurações.'));
     var corpo={
       contents:[{parts:[{text:prompt}]}],
-      generationConfig:{
-        temperature:0.4,
-        maxOutputTokens:16384,
-        thinkingConfig:{thinkingBudget:0}
-      }
+      generationConfig:{temperature:0.4,maxOutputTokens:16384,thinkingConfig:{thinkingBudget:0}}
     };
     if(esperaJSON)corpo.generationConfig.responseMimeType='application/json';
     return fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODELO_IA+
@@ -546,21 +533,20 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       }).then(function(dados){
         var cand=dados&&dados.candidates&&dados.candidates[0];
         var partes=cand&&cand.content&&cand.content.parts;
-        if(!partes||!partes.length)throw new Error('A IA não devolveu um texto. Tente novamente.');
+        if(!partes||!partes.length)throw new Error('A IA não devolveu um texto.');
         var texto=partes.map(function(p){return p.text||'';}).join('').trim();
-        if(!texto)throw new Error('A IA devolveu uma resposta vazia. Tente novamente.');
-        if(cand.finishReason==='MAX_TOKENS')throw new Error('A resposta da IA foi cortada pelo limite do modelo. Tente gerar menos dias por vez.');
+        if(!texto)throw new Error('A IA devolveu uma resposta vazia.');
         return texto;
       });
   }
 
   function pedirSubs(i,j){
-    var L=lancDe(pacienteAtual()),it=L[i]&&L[i][j],chave=i+'-'+j;
+    var L=lancDe(pacAtivo(),diaAtual),it=L[i]&&L[i][j],chave=i+'-'+j;
     if(!it)return;
     var prompt='Você auxilia uma nutricionista brasileira. Sugira 4 substituições alimentares comuns no Brasil para "'+
       it.nome+'" na quantidade de '+Math.round(it.g)+' g, adequadas à mesma função na refeição e com valor energético próximo. '+
       'Responda somente JSON: uma lista de objetos com as chaves "alimento", "gramas", "kcal", "proteina", "carboidrato" e "gordura". '+
-      'Os valores numéricos devem representar a porção informada. Não invente precisão nutricional; são estimativas para revisão profissional.';
+      'Não invente precisão nutricional; são estimativas para revisão profissional.';
     subs[chave]={carregando:true};
     render();
     perguntarIA(prompt,true).then(function(texto){
@@ -568,15 +554,11 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       try{lista=JSON.parse(texto);}catch(e){throw new Error('A resposta da IA não veio em JSON válido.');}
       if(!Array.isArray(lista))lista=lista.substituicoes||lista.alternativas||[];
       var itens=lista.slice(0,4).map(function(s){
-        var nome=String(s.alimento||'').trim();
-        var g=n(s.gramas)||100;
+        var nome=String(s.alimento||'').trim(),g=n(s.gramas)||100;
         if(!nome)return null;
         var indice=buscar(nome)[0];
         if(indice!==undefined)return calcItem(taco[indice],g);
-        return {
-          nome:nome,g:g,kcal:n(s.kcal),prot:n(s.proteina),
-          carb:n(s.carboidrato),gord:n(s.gordura),est:true
-        };
+        return {nome:nome,g:g,kcal:n(s.kcal),prot:n(s.proteina),carb:n(s.carboidrato),gord:n(s.gordura),est:true};
       }).filter(Boolean);
       if(!itens.length)throw new Error('A IA não trouxe substituições utilizáveis.');
       subs[chave]={itens:itens};
@@ -589,13 +571,11 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     var tipo=botao.getAttribute('data-acao');
     var i=Number(botao.getAttribute('data-i'));
     var j=Number(botao.getAttribute('data-j'));
-    var paciente=atual?atual.paciente:pacienteAtual();
-    var L=lancDe(paciente);
+    var nome=pacAtivo(),L=lancDe(nome,diaAtual);
     if(tipo==='add'){
       var indice=Number(botao.getAttribute('data-t'));
-      var gramas=gramasV[i]||100;
       if(!taco[indice])return;
-      L[i].push(calcItem(taco[indice],gramas));
+      L[i].push(calcItem(taco[indice],gramasV[i]||100));
       buscas[i]='';
       subs={};
       salvarLanc();
@@ -620,273 +600,243 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     }
   }
 
-  function montarPromptCardapio(d,modelo,dias,diaNum){
+  function montarPrompt(d,modelo,dias){
     var paciente=null;
     pacientes.forEach(function(p){if(!paciente&&p.nome===d.paciente)paciente=p;});
     var restricoes=paciente&&paciente.restricoes?String(paciente.restricoes).trim():'';
     var preferencias=$('pl-preferencias').value.trim();
+    var nomesDias=DIAS.slice(0,dias).map(function(x){return x[2];}).join(', ');
     var distribuicao=d.refs.map(function(x){
       return '- '+x.nome+': aproximadamente '+x.kcal+' kcal, P '+x.prot+' g, C '+x.carb+' g e G '+x.gord+' g.';
     }).join('\n');
-    var tarefa=diaNum
-      ?'Tarefa: elaborar somente o DIA '+diaNum+' de um cardápio de '+dias+' dias, usando o modelo de um dia abaixo como referência. Escreva o dia completo, com todas as refeições do modelo, e não escreva outros dias.'
-      :'Tarefa: elaborar um cardápio de '+dias+' dias usando o modelo de um dia abaixo como referência.';
     return [
-      tarefa,
-      'Use o conteúdo do modelo para preservar a estrutura, os horários, o número de refeições e o estilo de organização. '+
-        (diaNum?'Varie as preparações em relação aos outros dias, para não repetir o mesmo prato.':'Crie variações entre os dias, evitando repetir o mesmo prato em dias consecutivos.'),
-      'Mantenha como referência as metas diárias e a distribuição por refeição informadas abaixo. As metas foram calculadas por uma estimativa inicial e devem ser revisadas pela nutricionista.',
-      'Em cada refeição, informe os alimentos e preparações com quantidades em gramas e medidas caseiras. Inclua substituições possíveis com porções aproximadas e nutricionalmente equivalentes, quando houver base para estimá-las.',
-      'Não afirme que os macros ou calorias são exatos sem cálculo confiável. Se não puder verificar os valores, identifique-os como estimativas e não invente precisão. Não acrescente suplementos, diagnósticos ou dados clínicos que não foram fornecidos.',
-      'Respeite as restrições e preferências abaixo. Se alguma restrição entrar em conflito com o modelo, não a ignore: sinalize a necessidade de revisão.',
-      'Entregue em texto claro, começando por "DIA '+(diaNum||'1')+'", e organize por refeição e horário.',
+      'Monte um cardápio de '+dias+' dia(s) para uma paciente, usando o modelo de um dia abaixo como referência.',
+      'Escreva em TEXTO SIMPLES: sem tabela, sem JSON, sem asteriscos, sem negrito e sem comentários antes ou depois do cardápio.',
+      '',
+      'Formato obrigatório:',
+      'Cada dia começa com o nome do dia numa linha própria, em maiúsculas, nesta ordem: '+nomesDias+'.',
+      'Dentro de cada dia, cada refeição vem numa linha própria, com o nome exato: Café da manhã, Lanche da manhã, Almoço, Lanche da tarde, Jantar ou Ceia. Pule a refeição se o modelo não tiver.',
+      'Cada alimento vem numa linha própria, no formato: nome do alimento | gramas (só o número, sem "g"). Exemplo:',
+      'SEGUNDA-FEIRA',
+      'Café da manhã',
+      'Pão integral | 50',
+      'Ovo cozido | 100',
+      '',
+      'Regras:',
+      '- Uma informação por linha.',
+      '- Quantidades sempre em gramas.',
+      '- Nomes de alimentos simples (ex.: "Frango grelhado", não "frango grelhado com temperos caseiros").',
+      '- Varie as preparações entre os dias e não repita a mesma proteína em dias seguidos.',
+      '- Sem observações, sem substituições e sem modo de preparo.',
+      '- Siga as metas e a distribuição por refeição abaixo. São estimativas, a nutricionista revisa.',
       '',
       'Dados clínicos necessários ao cálculo:',
       'Sexo: '+(d.sexo==='m'?'masculino':'feminino')+'.',
       'Idade: '+d.idade+' anos.',
       'Peso: '+d.peso+' kg.',
       'Altura: '+String(Number(d.alt).toFixed(2)).replace('.',',')+' m.',
-      'Objetivo selecionado: '+d.objetivo+'.',
-      'Fator de atividade selecionado: '+String(d.fa).replace('.',',')+'.',
+      'Objetivo: '+d.objetivo+'.',
+      'Fator de atividade: '+String(d.fa).replace('.',',')+'.',
       'Meta diária estimada: '+d.kcal+' kcal; proteínas '+d.prot+' g; carboidratos '+d.carb+' g; gorduras '+d.gord+' g.',
       'Distribuição estimada por refeição:',
       distribuicao,
       '',
-      'Restrições alimentares informadas no cadastro: '+(restricoes||'nenhuma informada no cadastro')+'.',
-      'Preferências ou orientações adicionais desta solicitação: '+(preferencias||'nenhuma informada')+'.',
+      'Restrições alimentares: '+(restricoes||'nenhuma informada no cadastro')+'.',
+      'Preferências ou orientações adicionais: '+(preferencias||'nenhuma informada')+'.',
       '',
-      'MODELO DE UM DIA A SER USADO COMO REFERÊNCIA:',
+      'MODELO DE UM DIA, usado como referência:',
       modelo.conteudo
     ].join('\n');
   }
 
-  function gerarCardapio(){
+  function mostrarPromptPronto(prompt){
+    $('prompt-texto').value=prompt;
+    $('prompt-box').classList.remove('oculto');
+    $('prompt-status').textContent='';
+    $('prompt-box').scrollIntoView({behavior:'smooth',block:'start'});
+  }
+
+  function prepararGeracao(){
     var indice=$('pl-modelo').value;
     var dias=Number($('pl-dias').value);
     if(!indice||!modelosDisponiveis[Number(indice)]){
-      $('pl-ia-status').textContent='Selecione um modelo importado antes de gerar.';
-      return;
+      $('pl-ia-status').textContent='Selecione um modelo importado antes de continuar.';
+      return null;
     }
-    if(!Number.isInteger(dias)||dias<1||dias>14){
-      $('pl-ia-status').textContent='Escolha uma quantidade de 1 a 14 dias.';
-      return;
+    if(!Number.isInteger(dias)||dias<1||dias>7){
+      $('pl-ia-status').textContent='Escolha uma quantidade de 1 a 7 dias.';
+      return null;
     }
     if(!pacienteAtual()){
-      $('pl-ia-status').textContent='Cadastre ou selecione uma paciente antes de gerar o plano.';
+      $('pl-ia-status').textContent='Cadastre ou selecione uma paciente antes de continuar.';
+      return null;
+    }
+    if(!calcular())return null;
+    return {modelo:modelosDisponiveis[Number(indice)],dias:dias};
+  }
+
+  function gerarPromptClick(){
+    var p=prepararGeracao();
+    if(!p)return;
+    mostrarPromptPronto(montarPrompt(atual,p.modelo,p.dias));
+  }
+
+  function gerarCardapio(){
+    var p=prepararGeracao();
+    if(!p)return;
+    var prompt=montarPrompt(atual,p.modelo,p.dias);
+    if(!localStorage.getItem('gemini_key')){
+      $('pl-ia-status').textContent='A chave da IA não está salva. Use o prompt abaixo em outra IA.';
+      mostrarPromptPronto(prompt);
       return;
     }
-    if(!calcular())return;
-    var chave=localStorage.getItem('gemini_key');
-    if(!chave){
-      $('pl-ia-status').textContent='A chave da IA não está salva. Configure a chave em Configurações.';
-      return;
-    }
-    var modelo=modelosDisponiveis[Number(indice)];
     var botao=$('pl-gerar');
-    var textos=[];
     botao.disabled=true;
     botao.textContent='Gerando...';
-
-    function gerarDia(k){
-      if(k>dias)return Promise.resolve();
-      $('pl-ia-status').textContent='Gerando o dia '+k+' de '+dias+'. Isso pode levar alguns instantes.';
-      return perguntarIA(montarPromptCardapio(atual,modelo,dias,k),false).then(function(t){
-        textos.push(t.trim());
-        return gerarDia(k+1);
-      });
-    }
-
-    gerarDia(1).then(function(){
-      var texto=textos.join('\n\n')+
-        '\n\nRascunho para revisão profissional. As calorias e os macronutrientes são estimativas e devem ser conferidos pela nutricionista.';
-      cardapioMeta={
-        texto:texto,
-        modelo:modelo.nome,
-        dias:dias,
-        atualizado:'',
-        meta:{
-          kcal:atual.kcal,
-          proteinas:atual.prot,
-          carboidratos:atual.carb,
-          gorduras:atual.gord
-        }
-      };
-      cardapioModeloNome=modelo.nome;
-      cardapioDias=dias;
-      $('cardapio-titulo').textContent='Rascunho de '+dias+' dias | '+pacienteAtual();
+    $('pl-ia-status').textContent='Gerando o cardápio de '+p.dias+' dia(s). Isso pode levar alguns instantes.';
+    perguntarIA(prompt,false).then(function(texto){
       $('cardapio-editor').value=texto;
-      atualizarSeletorDias(texto);
-      $('cardapio-box').classList.remove('oculto');
-      $('cardapio-status').textContent='Rascunho gerado. Revise e edite o conteúdo antes de salvar.';
-      $('pl-ia-status').textContent='Rascunho gerado com '+dias+' dia(s). Revise o texto antes de salvar ou exportar.';
+      $('cardapio-status').textContent='Rascunho gerado. Revise e clique em Salvar alterações.';
+      $('pl-ia-status').textContent='Rascunho gerado com '+p.dias+' dia(s).';
       $('cardapio-box').scrollIntoView({behavior:'smooth',block:'start'});
     }).catch(function(err){
-      $('pl-ia-status').textContent=err.message||'Não foi possível gerar o plano.';
+      $('pl-ia-status').textContent=(err.message||'Não foi possível gerar.')+' Use o prompt abaixo em outra IA.';
+      mostrarPromptPronto(prompt);
     }).then(function(){
       botao.disabled=false;
       botao.textContent='Gerar plano com IA';
     });
   }
 
-  function dividirDias(texto){
-    return String(texto||'').split(/\n(?=[#*\s]*DIA\s+\d+)/i).map(function(p){
-      var m=p.match(/DIA\s+(\d+)/i);
-      return m?{num:Number(m[1]),texto:p.trim()}:null;
-    }).filter(Boolean);
-  }
-  function atualizarSeletorDias(texto){
-    var sel=$('cardapio-dia'),anterior=sel.value,dias=dividirDias(texto);
-    sel.innerHTML='';
-    dias.forEach(function(d){
-      var o=document.createElement('option');
-      o.value=String(d.num);
-      o.textContent='DIA '+d.num;
-      sel.appendChild(o);
-    });
-    if(!dias.length){
-      var vazio=document.createElement('option');
-      vazio.value='';
-      vazio.textContent='Nenhum dia identificado';
-      sel.appendChild(vazio);
+  function diaDeTitulo(linha){
+    var t=norm(linha).toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+    if(!t||t.length>40||t.indexOf('|')>=0)return null;
+    var m=t.match(/^DIA (\d)$/);
+    if(m){var k=Number(m[1]);return k>=1&&k<=7?DIAS[k-1][0]:null;}
+    for(var i=0;i<DIAS.length;i++){
+      if(t.indexOf(DIAS[i][3].toUpperCase())===0)return DIAS[i][0];
     }
-    if(anterior&&sel.querySelector('option[value="'+anterior+'"]'))sel.value=anterior;
+    return null;
   }
-  function indiceRefeicao(nome){
-    var s=norm(nome);
-    if(/ceia/.test(s))return 5;
-    if(/jantar|janta/.test(s))return 4;
-    if(/almoco/.test(s))return 2;
-    if(/cafe|desjejum/.test(s)&&!/lanche/.test(s))return 0;
-    if(/colacao|manha/.test(s))return 1;
-    return 3;
-  }
-  function achaTaco(nome){
-    var i=buscar(nome)[0];
-    if(i===undefined){
-      var pal=nome.split(/[ ,(]+/).filter(Boolean).slice(0,2).join(' ');
-      i=pal?buscar(pal)[0]:undefined;
-    }
-    return i;
-  }
-  function estruturarDia(textoDia){
-    var prompt='Converta o cardápio abaixo em JSON para lançamento no plano. Responda somente JSON no formato {"refeicoes":[{"nome":"nome da refeição","alimentos":[{"alimento":"nome do alimento e preparo","gramas":0,"kcal":0,"proteina":0,"carboidrato":0,"gordura":0}]}]}. '+
-      'Em "gramas", informe a quantidade do alimento em gramas (converta medidas caseiras pela referência usual). Em kcal, proteina, carboidrato e gordura, informe os valores da porção indicada. Se não souber um valor, use 0 e não invente precisão. Use os nomes das refeições como aparecem no cardápio. Não inclua observações, dicas de preparo nem substituições como alimentos.\n\nCARDÁPIO:\n'+textoDia;
-    return perguntarIA(prompt,true).then(function(t){
-      var dados;
-      try{dados=JSON.parse(t);}catch(e){throw new Error('Não consegui organizar os alimentos deste dia. O texto foi salvo; tente lançar de novo.');}
-      return dados&&Array.isArray(dados.refeicoes)?dados.refeicoes:[];
+
+  function parseCardapio(texto){
+    var dias=[],dia=null,refIdx=0;
+    String(texto||'').split(/\r?\n/).forEach(function(bruta){
+      var linha=bruta.replace(/[*#_`]/g,'').replace(/^\s*[-•]\s*/,'').trim();
+      if(!linha)return;
+      var chaveDia=diaDeTitulo(linha);
+      if(chaveDia){
+        dia={key:chaveDia,grupos:novoDia(),total:0};
+        dias.push(dia);
+        refIdx=0;
+        return;
+      }
+      if(!dia)return;
+      if(linha.indexOf('|')<0&&!/\d/.test(linha)&&/^(cafe|colacao|almoco|lanche|jantar|janta|ceia|pos|sobremesa)/.test(norm(linha).toLowerCase())){
+        refIdx=indiceRefeicao(linha);
+        return;
+      }
+      var nome='',g=0;
+      if(linha.indexOf('|')>=0){
+        var partes=linha.split('|');
+        nome=partes[0].trim();
+        g=n(partes[1]);
+      }else{
+        var m=linha.match(/^(.*?)\s+(\d+(?:[.,]\d+)?)\s*(?:g|gramas)?$/i);
+        if(m){nome=m[1].trim();g=n(m[2]);}
+      }
+      if(!nome||g<=0)return;
+      dia.grupos[refIdx].push(criarItem(nome,g));
+      dia.total++;
     });
+    return dias;
   }
-  function converterParaLancamento(refeicoes){
-    var grupos=REFEICOES.map(function(){return [];});
-    refeicoes.forEach(function(r){
-      var idx=indiceRefeicao(String(r.nome||''));
-      (Array.isArray(r.alimentos)?r.alimentos:[]).forEach(function(a){
-        var nome=String(a.alimento||'').trim(),g=n(a.gramas);
-        if(!nome||g<=0)return;
-        var i=achaTaco(nome);
-        if(i!==undefined){grupos[idx].push(calcItem(taco[i],g));return;}
-        grupos[idx].push({nome:nome,g:g,kcal:n(a.kcal),prot:n(a.proteina),carb:n(a.carboidrato),gord:n(a.gordura),est:true});
-      });
-    });
-    return grupos;
+
+  function salvarTexto(nome,texto){
+    var data=new Date();
+    var dataBR=String(data.getDate()).padStart(2,'0')+'/'+String(data.getMonth()+1).padStart(2,'0')+'/'+data.getFullYear();
+    var hora=String(data.getHours()).padStart(2,'0')+':'+String(data.getMinutes()).padStart(2,'0');
+    var atualizado=dataBR+' às '+hora;
+    cardapios[nome]={texto:texto,atualizado:atualizado};
+    return gravar(CARDAPIOS_KEY,cardapios)?atualizado:null;
   }
+
   function salvarCardapio(){
     var nome=pacienteAtual(),texto=$('cardapio-editor').value.trim();
-    if(!nome||!texto){salvarCardapioTexto();return;}
-    var num=Number($('cardapio-dia').value);
-    var dia=dividirDias(texto).filter(function(d){return d.num===num;})[0];
-    if(!dia){
-      salvarCardapioTexto();
-      $('cardapio-status').textContent='Texto salvo, mas não encontrei o dia escolhido. Escreva "DIA 1", "DIA 2" etc. no início de cada dia para lançar os alimentos.';
+    if(!nome){$('cardapio-status').textContent='Selecione uma paciente antes de salvar.';return;}
+    if(!texto){$('cardapio-status').textContent='O rascunho está vazio. Cole a resposta da IA.';return;}
+    var dias=parseCardapio(texto);
+    if(!dias.length){
+      $('cardapio-status').textContent='Não encontrei os dias. Escreva SEGUNDA-FEIRA, TERÇA-FEIRA etc. numa linha antes das refeições.';
       return;
     }
-    var jaTem=[].concat.apply([],lancDe(nome)).length>0;
-    salvarCardapioTexto();
-    atualizarSeletorDias(texto);
-    $('cardapio-dia').value=String(num);
-    if(jaTem&&!confirm('Substituir os alimentos já lançados na aba de refeições pelos do DIA '+num+'?')){
-      $('cardapio-status').textContent='Texto salvo. Os alimentos do DIA '+num+' não foram lançados.';
+    var comAlimentos=dias.filter(function(d){return d.total>0;});
+    if(!comAlimentos.length){
+      $('cardapio-status').textContent='Encontrei os dias, mas nenhum alimento no formato "alimento | gramas".';
       return;
     }
-    var botao=$('cardapio-salvar');
-    botao.disabled=true;
-    $('cardapio-status').textContent='Organizando os alimentos do DIA '+num+' para lançar no plano...';
-    estruturarDia(dia.texto).then(function(refeicoes){
-      if(!refeicoes.length)throw new Error('Não encontrei alimentos no DIA '+num+'. O texto foi salvo.');
-      var grupos=converterParaLancamento(refeicoes);
-      lanc[nome]=grupos;
-      salvarLanc();
-      if(!atual||atual.paciente!==nome){
-        if(planos[nome])atual=planos[nome];
-        else if(!calcular())throw new Error('Preencha idade, peso e altura para mostrar o plano. O texto foi salvo.');
+    var ocupados=dias.filter(function(d){return contarItens(lancDe(nome,d.key))>0;});
+    var atualizado=salvarTexto(nome,texto);
+    if(!atualizado){$('cardapio-status').textContent='Não foi possível salvar. O armazenamento do navegador pode estar cheio.';return;}
+    if(ocupados.length&&!confirm('Substituir os alimentos já lançados de '+ocupados.map(function(d){return nomeDia(d.key);}).join(', ')+'?')){
+      $('cardapio-status').textContent='Rascunho salvo. Os alimentos não foram lançados, para não substituir o que já está lá.';
+      return;
+    }
+    if(!lancDia[nome]||typeof lancDia[nome]!=='object')lancDia[nome]={};
+    dias.forEach(function(d){lancDia[nome][d.key]=d.grupos;});
+    salvarLanc();
+    diaAtual=dias[0].key;
+    if(!atual||atual.paciente!==nome){
+      if(planos[nome])atual=planos[nome];
+      else if(!calcular()){
+        $('cardapio-status').textContent='Rascunho salvo e alimentos lançados. Preencha idade, peso e altura para ver o plano.';
+        return;
       }
-      render();
-      var est=[].concat.apply([],grupos).filter(function(x){return x.est;}).length;
-      $('cardapio-status').textContent='Alimentos do DIA '+num+' lançados em Refeições e alimentos lançados.'+
-        (est?' '+est+' alimento(s) fora da TACO estão com valores estimados pela IA: confira.':'');
-      $('pl-resultado').scrollIntoView({behavior:'smooth',block:'start'});
-    }).catch(function(err){
-      $('cardapio-status').textContent=err.message||'Não foi possível lançar os alimentos.';
-    }).then(function(){botao.disabled=false;});
-  }
-  function salvarCardapioTexto(){
-    var nome=pacienteAtual();
-    if(!nome){
-      $('cardapio-status').textContent='Selecione uma paciente antes de salvar.';
-      return;
     }
-    var texto=$('cardapio-editor').value.trim();
-    if(!texto){
-      $('cardapio-status').textContent='O campo do cardápio está vazio.';
-      return;
-    }
-    var data=new Date();
-    var dataBR=String(data.getDate()).padStart(2,'0')+'/'+
-      String(data.getMonth()+1).padStart(2,'0')+'/'+data.getFullYear();
-    var hora=String(data.getHours()).padStart(2,'0')+':'+String(data.getMinutes()).padStart(2,'0');
-    var salvo={
-      texto:texto,
-      modelo:cardapioModeloNome||(cardapioMeta&&cardapioMeta.modelo)||'Modelo importado',
-      dias:cardapioDias||(cardapioMeta&&cardapioMeta.dias)||7,
-      atualizado:dataBR+' às '+hora,
-      meta:cardapioMeta&&cardapioMeta.meta?cardapioMeta.meta:null
-    };
-    cardapios[nome]=salvo;
-    if(!gravar(CARDAPIOS_KEY,cardapios)){
-      $('cardapio-status').textContent='Não foi possível salvar. O armazenamento do navegador pode estar cheio.';
-      return;
-    }
-    cardapioMeta=salvo;
-    $('cardapio-titulo').textContent='Cardápio salvo | '+nome;
-    $('cardapio-status').textContent='Alterações salvas neste navegador em '+salvo.atualizado+'.';
+    buscas={};subs={};
+    render();
+    var resumo=dias.map(function(d){return nomeDia(d.key)+' ('+d.total+')';}).join(', ');
+    var semTaco=0;
+    dias.forEach(function(d){d.grupos.forEach(function(g){g.forEach(function(x){if(x.semTaco)semTaco++;});});});
+    $('cardapio-status').textContent='Alimentos lançados em Refeições e alimentos lançados: '+resumo+'.'+
+      (semTaco?' '+semTaco+' alimento(s) não estão na TACO e ficaram com valor zero: confira.':'');
+    $('pl-resultado').scrollIntoView({behavior:'smooth',block:'start'});
   }
 
   function apagarCardapio(){
     var nome=pacienteAtual();
     if(!nome)return;
-    if(!confirm('Apagar o cardápio salvo desta paciente neste navegador?'))return;
+    if(!confirm('Apagar o rascunho salvo desta paciente neste navegador?'))return;
     delete cardapios[nome];
     if(!gravar(CARDAPIOS_KEY,cardapios)){
       $('cardapio-status').textContent='Não foi possível atualizar o armazenamento do navegador.';
       return;
     }
-    cardapioMeta=null;
     $('cardapio-editor').value='';
-    $('cardapio-box').classList.add('oculto');
-    $('cardapio-status').textContent='Rascunho salvo apagado.';
+    $('cardapio-status').textContent='Rascunho salvo apagado. Os alimentos já lançados continuam nas refeições.';
   }
 
   function exportarCardapio(){
     if(!$('cardapio-editor').value.trim()){
-      $('cardapio-status').textContent='Gere ou carregue um cardápio antes de exportar.';
+      $('cardapio-status').textContent='Gere ou cole um cardápio antes de exportar.';
       return;
     }
     var editor=$('cardapio-editor');
     var alturaAnterior=editor.style.height;
-    editor.style.height=Math.max(editor.scrollHeight,520)+'px';
+    editor.style.height=Math.max(editor.scrollHeight,420)+'px';
     window.print();
     setTimeout(function(){editor.style.height=alturaAnterior;},500);
+  }
+
+  function copiarPrompt(){
+    var t=$('prompt-texto');
+    t.select();
+    var ok=false;
+    try{
+      if(navigator.clipboard){navigator.clipboard.writeText(t.value);ok=true;}
+    }catch(err){}
+    if(!ok){try{document.execCommand('copy');ok=true;}catch(err2){}}
+    $('prompt-status').textContent=ok?'Prompt copiado. Cole na IA que você preferir.':'Não consegui copiar sozinho: selecione o texto e copie.';
   }
 
   $('alternar').addEventListener('click',function(){
@@ -894,7 +844,6 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     menu.classList.toggle('recolhido');
     menu.classList.toggle('fechado');
   });
-
   $('pl-paciente').addEventListener('change',preencher);
   $('pl-calcular').addEventListener('click',calcular);
   $('pl-salvar').addEventListener('click',function(){
@@ -907,11 +856,21 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     $('pl-salvar').textContent='Metas salvas';
   });
   $('pl-gerar').addEventListener('click',gerarCardapio);
+  $('pl-prompt-gerar').addEventListener('click',gerarPromptClick);
+  $('pl-copiar-prompt').addEventListener('click',copiarPrompt);
   $('pl-atualizar-modelos').addEventListener('click',carregarModelos);
   $('cardapio-salvar').addEventListener('click',salvarCardapio);
   $('cardapio-exportar').addEventListener('click',exportarCardapio);
   $('cardapio-apagar').addEventListener('click',apagarCardapio);
 
+  $('pl-resultado').addEventListener('change',function(e){
+    if(e.target.id==='lanc-dia'){
+      diaAtual=e.target.value;
+      buscas={};
+      subs={};
+      render();
+    }
+  });
   $('pl-resultado').addEventListener('click',function(e){
     var botao=e.target.closest?e.target.closest('[data-acao]'):null;
     if(botao)acao(botao);
