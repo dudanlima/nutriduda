@@ -296,7 +296,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     }
     return out;
   }
-  function achaTaco(nome){
+function achaTaco(nome){
     var i=buscar(nome)[0];
     if(i===undefined){
       var pal=nome.split(/[ ,(]+/).filter(Boolean).slice(0,2).join(' ');
@@ -719,11 +719,34 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     return null;
   }
 
+  function indiceRefeicao(linha){
+    var t=String(linha||'').replace(/[*#_`]/g,'').trim();
+    if(!t)return -1;
+
+    var partes=t.split('|');
+    if(partes.length>1&&!/grupo/i.test(partes.slice(1).join('|')))return -1;
+    t=partes[0];
+
+    t=norm(t)
+      .replace(/^\s*\d{1,2}:\d{2}\s*[-–—:]?\s*/,'')
+      .replace(/\s+/g,' ')
+      .trim();
+
+    if(/^(cafe da manha|desjejum)(\b|$)/.test(t))return 0;
+    if(/^(lanche da manha|colacao|lanche matinal)(\b|$)/.test(t))return 1;
+    if(/^(almoco)(\b|$)/.test(t))return 2;
+    if(/^(lanche da tarde|pos treino|pos-treino)(\b|$)/.test(t))return 3;
+    if(/^(jantar|janta)(\b|$)/.test(t))return 4;
+    if(/^(ceia)(\b|$)/.test(t))return 5;
+    return -1;
+  }
+
   function parseCardapio(texto){
     var dias=[],dia=null,refIdx=0;
     String(texto||'').split(/\r?\n/).forEach(function(bruta){
       var linha=bruta.replace(/[*#_`]/g,'').replace(/^\s*[-•]\s*/,'').trim();
       if(!linha)return;
+
       var chaveDia=diaDeTitulo(linha);
       if(chaveDia){
         dia={key:chaveDia,grupos:novoDia(),total:0};
@@ -732,10 +755,13 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
         return;
       }
       if(!dia)return;
-      if(linha.indexOf('|')<0&&!/\d/.test(linha)&&/^(cafe|colacao|almoco|lanche|jantar|janta|ceia|pos|sobremesa)/.test(norm(linha).toLowerCase())){
-        refIdx=indiceRefeicao(linha);
+
+      var refeicao=indiceRefeicao(linha);
+      if(refeicao>=0){
+        refIdx=refeicao;
         return;
       }
+
       var nome='',g=0;
       if(linha.indexOf('|')>=0){
         var partes=linha.split('|');
@@ -765,27 +791,36 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     var nome=pacienteAtual(),texto=$('cardapio-editor').value.trim();
     if(!nome){$('cardapio-status').textContent='Selecione uma paciente antes de salvar.';return;}
     if(!texto){$('cardapio-status').textContent='O rascunho está vazio. Cole a resposta da IA.';return;}
+
     var dias=parseCardapio(texto);
     if(!dias.length){
       $('cardapio-status').textContent='Não encontrei os dias. Escreva SEGUNDA-FEIRA, TERÇA-FEIRA etc. numa linha antes das refeições.';
       return;
     }
+
     var comAlimentos=dias.filter(function(d){return d.total>0;});
     if(!comAlimentos.length){
       $('cardapio-status').textContent='Encontrei os dias, mas nenhum alimento no formato "alimento | gramas".';
       return;
     }
-    var ocupados=dias.filter(function(d){return contarItens(lancDe(nome,d.key))>0;});
+
+    var ocupados=comAlimentos.filter(function(d){return contarItens(lancDe(nome,d.key))>0;});
     var atualizado=salvarTexto(nome,texto);
-    if(!atualizado){$('cardapio-status').textContent='Não foi possível salvar. O armazenamento do navegador pode estar cheio.';return;}
+    if(!atualizado){
+      $('cardapio-status').textContent='Não foi possível salvar. O armazenamento do navegador pode estar cheio.';
+      return;
+    }
+
     if(ocupados.length&&!confirm('Substituir os alimentos já lançados de '+ocupados.map(function(d){return nomeDia(d.key);}).join(', ')+'?')){
       $('cardapio-status').textContent='Rascunho salvo. Os alimentos não foram lançados, para não substituir o que já está lá.';
       return;
     }
+
     if(!lancDia[nome]||typeof lancDia[nome]!=='object')lancDia[nome]={};
-    dias.forEach(function(d){lancDia[nome][d.key]=d.grupos;});
+    comAlimentos.forEach(function(d){lancDia[nome][d.key]=d.grupos;});
     salvarLanc();
-    diaAtual=dias[0].key;
+
+    diaAtual=comAlimentos[0].key;
     if(!atual||atual.paciente!==nome){
       if(planos[nome])atual=planos[nome];
       else if(!calcular()){
@@ -793,11 +828,19 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
         return;
       }
     }
-    buscas={};subs={};
+
+    buscas={};
+    subs={};
     render();
-    var resumo=dias.map(function(d){return nomeDia(d.key)+' ('+d.total+')';}).join(', ');
+
+    var resumo=comAlimentos.map(function(d){return nomeDia(d.key)+' ('+d.total+')';}).join(', ');
     var semTaco=0;
-    dias.forEach(function(d){d.grupos.forEach(function(g){g.forEach(function(x){if(x.semTaco)semTaco++;});});});
+    comAlimentos.forEach(function(d){
+      d.grupos.forEach(function(g){
+        g.forEach(function(x){if(x.semTaco)semTaco++;});
+      });
+    });
+
     $('cardapio-status').textContent='Alimentos lançados em Refeições e alimentos lançados: '+resumo+'.'+
       (semTaco?' '+semTaco+' alimento(s) não estão na TACO e ficaram com valor zero: confira.':'');
     $('pl-resultado').scrollIntoView({behavior:'smooth',block:'start'});
@@ -826,6 +869,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
 
   var FUNDO_PDF='../../ceu.jpg';
   var PDF_SAGE=[0.478,0.506,0.424],PDF_TEXTO=[0.231,0.2,0.173],PDF_SUAVE=[0.647,0.545,0.443];
+
   function pdfTxt(s){
     var out='';
     String(s).replace(/[\u2013\u2014]/g,'-').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').split('').forEach(function(ch){
@@ -834,7 +878,11 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     });
     return out.replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
   }
-  function bytesDe(s){var a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i)&255;return a;}
+  function bytesDe(s){
+    var a=new Uint8Array(s.length);
+    for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i)&255;
+    return a;
+  }
   function montarPdf(objs){
     var partes=[],pos=0,offs=[];
     function push(a){partes.push(a);pos+=a.length;}
@@ -861,8 +909,11 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     return new Blob([total],{type:'application/pdf'});
   }
   function carregarFundo(){
-    return fetch(FUNDO_PDF).then(function(r){if(!r.ok)throw new Error('fundo');return r.blob();})
-      .then(function(blob){return new Promise(function(ok,falha){
+    return fetch(FUNDO_PDF).then(function(r){
+      if(!r.ok)throw new Error('fundo');
+      return r.blob();
+    }).then(function(blob){
+      return new Promise(function(ok,falha){
         var url=URL.createObjectURL(blob),img=new Image();
         img.onload=function(){
           var c=document.createElement('canvas');
@@ -878,7 +929,8 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
         };
         img.onerror=function(){URL.revokeObjectURL(url);falha(new Error('fundo'));};
         img.src=url;
-      });});
+      });
+    });
   }
   function quebrar(t,mx){
     var out=[],linhaAtual='';
@@ -925,7 +977,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
         linha(p[0].trim()+(g?': '+g+' g':''),'F1',11,PDF_TEXTO,14,0);
         return;
       }
-      if(!/\d/.test(l)&&/^(cafe|colacao|almoco|lanche|jantar|janta|ceia|pos|sobremesa)/.test(norm(l).toLowerCase())){
+      if(indiceRefeicao(l)>=0){
         linha(l,'F2',12,PDF_TEXTO,0,2);
         return;
       }
