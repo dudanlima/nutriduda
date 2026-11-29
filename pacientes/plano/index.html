@@ -142,7 +142,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       <textarea id="pl-preferencias" placeholder="Ex.: evitar peixe; preferir preparações simples; não repetir a mesma proteína em dias seguidos. Não inclua nome, telefone ou outros dados que identifiquem a paciente."></textarea>
     </label>
   </div>
-  <p class="aviso-privacidade">Ao gerar, o modelo escolhido e dados clínicos necessários ao plano, como sexo, idade, peso, altura, objetivo, restrições e preferências, serão enviados à API do Gemini usando a chave salva. O nome da paciente não é incluído. O cardápio e os valores nutricionais são estimativas para revisão profissional.</p>
+  <p class="aviso-privacidade">Ao gerar, o modelo escolhido e dados clínicos necessários ao plano, como sexo, idade, peso, altura, objetivo, restrições, observações cadastradas e preferências, serão enviados à API do Gemini usando a chave salva. O nome não é incluído automaticamente; confira as observações para retirar dados que identifiquem a paciente. O cardápio e os valores nutricionais são estimativas para revisão profissional.</p>
   <div class="acoes" style="margin-top:16px">
     <button class="btn" id="pl-gerar" type="button">Gerar plano com IA</button>
     <button class="btn secundario" id="pl-prompt-gerar" type="button">Gerar prompt para outra IA</button>
@@ -168,7 +168,8 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
   <div class="acoes" id="cardapio-acoes" style="margin-top:14px">
     <button class="btn" id="cardapio-salvar" type="button">Salvar alterações</button>
     <button class="btn secundario" id="cardapio-exportar" type="button">Exportar PDF</button>
-    <button class="btn secundario" id="cardapio-apagar" type="button">Apagar rascunho salvo</button>
+    <button class="btn secundario" id="cardapio-estimar" type="button">Estimar valores sem TACO</button>
+<button class="btn secundario" id="cardapio-apagar" type="button">Apagar rascunho salvo</button>
   </div>
 </section>
 
@@ -466,7 +467,7 @@ function achaTaco(nome){
     var t=totais(itens),q=buscas[i]||'',g=gramasV[i]||100;
     var lista=itens.map(function(it,j){
       var s=subs[i+'-'+j];
-      return '<div class="item"><span>'+esc(it.nome)+(it.semTaco?' (sem valor na TACO: confira)':'')+' ('+Math.round(it.g)+' g): '+
+      return '<div class="item"><span>'+esc(it.nome)+(it.semTaco?' (sem valor na TACO: confira)':'')+(it.estimado?' (valor estimado pela IA: confira)':'')+' ('+Math.round(it.g)+' g): '+
         Math.round(it.kcal)+' kcal · P '+r1(it.prot)+' g · C '+r1(it.carb)+' g · G '+r1(it.gord)+' g</span>'+
         '<span><button class="mini" type="button" data-acao="subs" data-i="'+i+'" data-j="'+j+'">Substituições</button>'+
         '<button class="mini" type="button" data-acao="rem" data-i="'+i+'" data-j="'+j+'">Remover</button></span>'+
@@ -604,6 +605,7 @@ function achaTaco(nome){
     var paciente=null;
     pacientes.forEach(function(p){if(!paciente&&p.nome===d.paciente)paciente=p;});
     var restricoes=paciente&&paciente.restricoes?String(paciente.restricoes).trim():'';
+    var observacoes=paciente&&paciente.obs?String(paciente.obs).trim():'';
     var preferencias=$('pl-preferencias').value.trim();
     var nomesDias=DIAS.slice(0,dias).map(function(x){return x[2];}).join(', ');
     var distribuicao=d.refs.map(function(x){
@@ -642,6 +644,7 @@ function achaTaco(nome){
       distribuicao,
       '',
       'Restrições alimentares: '+(restricoes||'nenhuma informada no cadastro')+'.',
+      'Observações cadastradas: '+(observacoes||'nenhuma informada no cadastro')+'.',
       'Preferências ou orientações adicionais: '+(preferencias||'nenhuma informada')+'.',
       '',
       'MODELO DE UM DIA, usado como referência:',
@@ -844,6 +847,67 @@ function achaTaco(nome){
     $('cardapio-status').textContent='Alimentos lançados em Refeições e alimentos lançados: '+resumo+'.'+
       (semTaco?' '+semTaco+' alimento(s) não estão na TACO e ficaram com valor zero: confira.':'');
     $('pl-resultado').scrollIntoView({behavior:'smooth',block:'start'});
+    if(semTaco)estimarFora();
+  }
+
+  function estimarFora(){
+    var nome=pacienteAtual();
+    if(!nome||!lancDia[nome])return Promise.resolve(0);
+    var pend=[];
+    DIAS.forEach(function(x){
+      var grupos=lancDia[nome][x[0]];
+      if(!Array.isArray(grupos))return;
+      grupos.forEach(function(r){
+        r.forEach(function(it){
+          if(it.semTaco&&pend.indexOf(it.nome)<0)pend.push(it.nome);
+        });
+      });
+    });
+    if(!pend.length)return Promise.resolve(0);
+    if(!localStorage.getItem('gemini_key')){
+      $('cardapio-status').textContent='Há alimentos sem valor na TACO. Salve a chave da IA para estimar os valores, ou confira manualmente.';
+      return Promise.resolve(0);
+    }
+    var prompt='Você auxilia uma nutricionista brasileira. Para cada alimento abaixo, informe a composição média por 100 g, como usualmente consumido no Brasil: calorias (kcal), proteína (g), carboidrato (g) e gordura (g). Responda somente JSON: uma lista de objetos com as chaves "alimento" (igual ao nome recebido), "kcal", "proteina", "carboidrato" e "gordura". Alimentos:\n'+
+      pend.map(function(s){return '- '+s;}).join('\n');
+    $('cardapio-status').textContent='Estimando valores nutricionais de '+pend.length+' alimento(s) fora da TACO...';
+    return perguntarIA(prompt,true).then(function(texto){
+      var lista;
+      try{lista=JSON.parse(texto);}catch(e){throw new Error('a resposta não veio em JSON válido');}
+      if(!Array.isArray(lista))lista=lista.alimentos||lista.itens||[];
+      var mapa={};
+      lista.forEach(function(s){
+        var k=norm(String(s.alimento||'')).trim();
+        if(k)mapa[k]=s;
+      });
+      var preenchidos=0;
+      DIAS.forEach(function(x){
+        var grupos=lancDia[nome][x[0]];
+        if(!Array.isArray(grupos))return;
+        grupos.forEach(function(r){
+          r.forEach(function(it){
+            if(!it.semTaco)return;
+            var s=mapa[norm(it.nome).trim()];
+            if(!s)return;
+            var f=it.g/100;
+            it.kcal=n(s.kcal)*f;
+            it.prot=n(s.proteina)*f;
+            it.carb=n(s.carboidrato)*f;
+            it.gord=n(s.gordura)*f;
+            it.semTaco=false;
+            it.estimado=true;
+            preenchidos++;
+          });
+        });
+      });
+      salvarLanc();
+      render();
+      $('cardapio-status').textContent=preenchidos+' alimento(s) fora da TACO receberam valores estimados pela IA. Confira antes de usar.';
+      return preenchidos;
+    }).catch(function(err){
+      $('cardapio-status').textContent='Não consegui estimar os valores: '+(err.message||'erro')+'. Confira os alimentos marcados.';
+      return 0;
+    });
   }
 
   function apagarCardapio(){
@@ -1070,6 +1134,7 @@ function achaTaco(nome){
   $('cardapio-salvar').addEventListener('click',salvarCardapio);
   $('cardapio-exportar').addEventListener('click',exportarCardapio);
   $('cardapio-apagar').addEventListener('click',apagarCardapio);
+  $('cardapio-estimar').addEventListener('click',function(){estimarFora();});
 
   $('pl-resultado').addEventListener('change',function(e){
     if(e.target.id==='lanc-dia'){
