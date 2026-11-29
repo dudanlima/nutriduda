@@ -632,6 +632,10 @@ function achaTaco(nome){
       '- Sem observações, sem substituições e sem modo de preparo.',
       '- Siga as metas e a distribuição por refeição abaixo. São estimativas, a nutricionista revisa.',
       '',
+      'Depois do cardápio de todos os dias, escreva a linha VALORES NUTRICIONAIS e, abaixo dela, uma linha por alimento usado no cardápio, com o mesmo nome, no formato: nome do alimento | kcal | proteína g | carboidrato g | gordura g. Os valores são por 100 g, como consumido no Brasil. Exemplo:',
+      'VALORES NUTRICIONAIS',
+      'Pão integral | 253 | 9 | 49 | 3',
+      '',
       'Dados clínicos necessários ao cálculo:',
       'Sexo: '+(d.sexo==='m'?'masculino':'feminino')+'.',
       'Idade: '+d.idade+' anos.',
@@ -744,6 +748,38 @@ function achaTaco(nome){
     return -1;
   }
 
+  function separarValores(texto){
+    var cardapio=[],valores={},emValores=false;
+    String(texto||'').split(/\r?\n/).forEach(function(bruta){
+      var linha=bruta.replace(/[*#_`]/g,'').trim();
+      if(!emValores&&/^valores nutricionais/i.test(norm(linha))){emValores=true;return;}
+      if(!emValores){cardapio.push(bruta);return;}
+      linha=linha.replace(/^\s*[-•]\s*/,'');
+      if(linha.indexOf('|')<0)return;
+      var p=linha.split('|');
+      var nome=norm(p[0]).trim();
+      if(!nome||p.length<5)return;
+      valores[nome]={kcal:n(p[1]),prot:n(p[2]),carb:n(p[3]),gord:n(p[4])};
+    });
+    return {cardapio:cardapio.join('\n'),valores:valores};
+  }
+  function aplicarValores(dias,valores){
+    var aplicados=0;
+    dias.forEach(function(d){
+      d.grupos.forEach(function(r){
+        r.forEach(function(it){
+          if(!it.semTaco)return;
+          var v=valores[norm(it.nome).trim()];
+          if(!v)return;
+          var f=it.g/100;
+          it.kcal=v.kcal*f;it.prot=v.prot*f;it.carb=v.carb*f;it.gord=v.gord*f;
+          it.semTaco=false;it.estimado=true;
+          aplicados++;
+        });
+      });
+    });
+    return aplicados;
+  }
   function parseCardapio(texto){
     var dias=[],dia=null,refIdx=0;
     String(texto||'').split(/\r?\n/).forEach(function(bruta){
@@ -795,7 +831,9 @@ function achaTaco(nome){
     if(!nome){$('cardapio-status').textContent='Selecione uma paciente antes de salvar.';return;}
     if(!texto){$('cardapio-status').textContent='O rascunho está vazio. Cole a resposta da IA.';return;}
 
-    var dias=parseCardapio(texto);
+    var partes=separarValores(texto);
+    var dias=parseCardapio(partes.cardapio);
+    aplicarValores(dias,partes.valores);
     if(!dias.length){
       $('cardapio-status').textContent='Não encontrei os dias. Escreva SEGUNDA-FEIRA, TERÇA-FEIRA etc. numa linha antes das refeições.';
       return;
@@ -1032,7 +1070,7 @@ function achaTaco(nome){
     if(atual&&atual.paciente===nome){
       linha('Meta diária: '+atual.kcal+' kcal, proteínas '+atual.prot+' g, carboidratos '+atual.carb+' g, gorduras '+atual.gord+' g','F1',11,PDF_TEXTO,0,10);
     }
-    texto.split(/\r?\n/).forEach(function(bruta){
+    separarValores(texto).cardapio.split(/\r?\n/).forEach(function(bruta){
       var l=bruta.replace(/[*#_`]/g,'').replace(/^\s*[-•]\s*/,'').trim();
       if(!l){y-=5;return;}
       if(diaDeTitulo(l)){y-=6;linha(l.toUpperCase(),'F2',14,PDF_SAGE,0,4);return;}
