@@ -522,7 +522,11 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     if(!chave)return Promise.reject(new Error('A chave da IA não está salva. Configure a chave em Configurações.'));
     var corpo={
       contents:[{parts:[{text:prompt}]}],
-      generationConfig:{temperature:0.4,maxOutputTokens:8192}
+      generationConfig:{
+        temperature:0.4,
+        maxOutputTokens:16384,
+        thinkingConfig:{thinkingBudget:0}
+      }
     };
     if(esperaJSON)corpo.generationConfig.responseMimeType='application/json';
     return fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODELO_IA+
@@ -539,10 +543,12 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
           return dados;
         });
       }).then(function(dados){
-        var partes=dados&&dados.candidates&&dados.candidates[0]&&dados.candidates[0].content&&dados.candidates[0].content.parts;
+        var cand=dados&&dados.candidates&&dados.candidates[0];
+        var partes=cand&&cand.content&&cand.content.parts;
         if(!partes||!partes.length)throw new Error('A IA não devolveu um texto. Tente novamente.');
         var texto=partes.map(function(p){return p.text||'';}).join('').trim();
         if(!texto)throw new Error('A IA devolveu uma resposta vazia. Tente novamente.');
+        if(cand.finishReason==='MAX_TOKENS')throw new Error('A resposta da IA foi cortada pelo limite do modelo. Tente gerar menos dias por vez.');
         return texto;
       });
   }
@@ -613,7 +619,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     }
   }
 
-  function montarPromptCardapio(d,modelo,dias){
+  function montarPromptCardapio(d,modelo,dias,diaNum){
     var paciente=null;
     pacientes.forEach(function(p){if(!paciente&&p.nome===d.paciente)paciente=p;});
     var restricoes=paciente&&paciente.restricoes?String(paciente.restricoes).trim():'';
@@ -621,14 +627,18 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     var distribuicao=d.refs.map(function(x){
       return '- '+x.nome+': aproximadamente '+x.kcal+' kcal, P '+x.prot+' g, C '+x.carb+' g e G '+x.gord+' g.';
     }).join('\n');
+    var tarefa=diaNum
+      ?'Tarefa: elaborar somente o DIA '+diaNum+' de um cardápio de '+dias+' dias, usando o modelo de um dia abaixo como referência. Escreva o dia completo, com todas as refeições do modelo, e não escreva outros dias.'
+      :'Tarefa: elaborar um cardápio de '+dias+' dias usando o modelo de um dia abaixo como referência.';
     return [
-      'Tarefa: elaborar um cardápio de '+dias+' dias usando o modelo de um dia abaixo como referência.',
-      'Use o conteúdo do modelo para preservar a estrutura, os horários, o número de refeições e o estilo de organização. Crie variações entre os dias, evitando repetir o mesmo prato em dias consecutivos.',
+      tarefa,
+      'Use o conteúdo do modelo para preservar a estrutura, os horários, o número de refeições e o estilo de organização. '+
+        (diaNum?'Varie as preparações em relação aos outros dias, para não repetir o mesmo prato.':'Crie variações entre os dias, evitando repetir o mesmo prato em dias consecutivos.'),
       'Mantenha como referência as metas diárias e a distribuição por refeição informadas abaixo. As metas foram calculadas por uma estimativa inicial e devem ser revisadas pela nutricionista.',
       'Em cada refeição, informe os alimentos e preparações com quantidades em gramas e medidas caseiras. Inclua substituições possíveis com porções aproximadas e nutricionalmente equivalentes, quando houver base para estimá-las.',
       'Não afirme que os macros ou calorias são exatos sem cálculo confiável. Se não puder verificar os valores, identifique-os como estimativas e não invente precisão. Não acrescente suplementos, diagnósticos ou dados clínicos que não foram fornecidos.',
       'Respeite as restrições e preferências abaixo. Se alguma restrição entrar em conflito com o modelo, não a ignore: sinalize a necessidade de revisão.',
-      'Entregue em texto claro, separado por DIA 1, DIA 2 e assim por diante; dentro de cada dia, organize por refeição e horário. Ao final, inclua uma observação breve de que o material é um rascunho para revisão profissional.',
+      'Entregue em texto claro, começando por "DIA '+(diaNum||'1')+'", e organize por refeição e horário.',
       '',
       'Dados clínicos necessários ao cálculo:',
       'Sexo: '+(d.sexo==='m'?'masculino':'feminino')+'.',
@@ -671,12 +681,23 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       return;
     }
     var modelo=modelosDisponiveis[Number(indice)];
-    var prompt=montarPromptCardapio(atual,modelo,dias);
     var botao=$('pl-gerar');
+    var textos=[];
     botao.disabled=true;
     botao.textContent='Gerando...';
-    $('pl-ia-status').textContent='A IA está preparando o rascunho. Isso pode levar alguns instantes.';
-    perguntarIA(prompt,false).then(function(texto){
+
+    function gerarDia(k){
+      if(k>dias)return Promise.resolve();
+      $('pl-ia-status').textContent='Gerando o dia '+k+' de '+dias+'. Isso pode levar alguns instantes.';
+      return perguntarIA(montarPromptCardapio(atual,modelo,dias,k),false).then(function(t){
+        textos.push(t.trim());
+        return gerarDia(k+1);
+      });
+    }
+
+    gerarDia(1).then(function(){
+      var texto=textos.join('\n\n')+
+        '\n\nRascunho para revisão profissional. As calorias e os macronutrientes são estimativas e devem ser conferidos pela nutricionista.';
       cardapioMeta={
         texto:texto,
         modelo:modelo.nome,
@@ -695,7 +716,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       $('cardapio-editor').value=texto;
       $('cardapio-box').classList.remove('oculto');
       $('cardapio-status').textContent='Rascunho gerado. Revise e edite o conteúdo antes de salvar.';
-      $('pl-ia-status').textContent='Rascunho gerado. Revise o texto antes de salvar ou exportar.';
+      $('pl-ia-status').textContent='Rascunho gerado com '+dias+' dia(s). Revise o texto antes de salvar ou exportar.';
       $('cardapio-box').scrollIntoView({behavior:'smooth',block:'start'});
     }).catch(function(err){
       $('pl-ia-status').textContent=err.message||'Não foi possível gerar o plano.';
