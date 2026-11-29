@@ -144,7 +144,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       <textarea id="pl-preferencias" placeholder="Ex.: evitar peixe; preferir preparações simples; não repetir a mesma proteína em dias seguidos. Não inclua nome, telefone ou outros dados que identifiquem a paciente."></textarea>
     </label>
   </div>
-  <p class="aviso-privacidade">Ao gerar, o modelo escolhido e dados clínicos necessários ao plano, como sexo, idade, peso, altura, objetivo, restrições e preferências, serão enviados à API do Gemini usando a chave salva neste navegador. O nome da paciente não é incluído automaticamente. O cardápio e os valores nutricionais gerados são estimativas para revisão profissional.</p>
+  <p class="aviso-privacidade">Ao gerar, o modelo escolhido e dados clínicos necessários ao plano, como sexo, idade, peso, altura, objetivo, restrições e preferências, serão enviados à API do Gemini usando a chave salva e lançar os alimentos do dia escolhido na aba Refeições e alimentos lançados. O nome da paciente não é incluído automaticamente. O cardápio e os valores nutricionais gerados são estimativas para revisão profissional.</p>
   <div class="acoes" style="margin-top:16px">
     <button class="btn" id="pl-gerar" type="button">Gerar plano com IA</button>
     <button class="btn secundario" id="pl-atualizar-modelos" type="button">Atualizar modelos</button>
@@ -154,9 +154,9 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
 
 <section class="cartao oculto" id="cardapio-box">
   <h1 id="cardapio-titulo">Cardápio gerado</h1>
-  <p>Edite o texto abaixo. Clique em <strong>Salvar alterações</strong> para guardar a versão revisada neste navegador. Para criar um PDF, use <strong>Exportar / imprimir</strong> e escolha “Salvar como PDF” na janela de impressão.</p>
   <label for="cardapio-editor">Plano alimentar editável</label>
   <textarea class="prompt" id="cardapio-editor" aria-label="Plano alimentar editável"></textarea>
+  <label style="margin-top:10px">Dia do plano a lançar na aba de refeições<select id="cardapio-dia"></select></label>
   <p class="status" id="cardapio-status" role="status"></p>
   <div class="acoes" id="cardapio-acoes" style="margin-top:14px">
     <button class="btn" id="cardapio-salvar" type="button">Salvar alterações</button>
@@ -351,8 +351,9 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     cardapioDias=Number(salvo.dias)||7;
     $('cardapio-titulo').textContent='Cardápio salvo | '+nome;
     $('cardapio-editor').value=salvo.texto;
+    atualizarSeletorDias(salvo.texto);
     $('cardapio-box').classList.remove('oculto');
-    $('cardapio-status').textContent=salvo.atualizado?'Última alteração salva: '+salvo.atualizado:'Rascunho salvo neste navegador.';
+    $('cardapio-status').textContent=salvo.atualizado?'Última alteração salva: '+salvo.atualizado:'Rascunho salvo e lançar os alimentos do dia escolhido na aba Refeições e alimentos lançados.';
   }
 
   function popular(){
@@ -480,7 +481,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     var t=totais(itens),q=buscas[i]||'',g=gramasV[i]||100;
     var lista=itens.map(function(it,j){
       var s=subs[i+'-'+j];
-      return '<div class="item"><span>'+esc(it.nome)+' ('+Math.round(it.g)+' g): '+
+      return '<div class="item"><span>'+esc(it.nome)+(it.est?' (estimativa da IA)':'')+' ('+Math.round(it.g)+' g): '+
         Math.round(it.kcal)+' kcal · P '+r1(it.prot)+' g · C '+r1(it.carb)+' g · G '+r1(it.gord)+' g</span>'+
         '<span><button class="mini" type="button" data-acao="subs" data-i="'+i+'" data-j="'+j+'">Substituições</button>'+
         '<button class="mini" type="button" data-acao="rem" data-i="'+i+'" data-j="'+j+'">Remover</button></span>'+
@@ -714,6 +715,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       cardapioDias=dias;
       $('cardapio-titulo').textContent='Rascunho de '+dias+' dias | '+pacienteAtual();
       $('cardapio-editor').value=texto;
+      atualizarSeletorDias(texto);
       $('cardapio-box').classList.remove('oculto');
       $('cardapio-status').textContent='Rascunho gerado. Revise e edite o conteúdo antes de salvar.';
       $('pl-ia-status').textContent='Rascunho gerado com '+dias+' dia(s). Revise o texto antes de salvar ou exportar.';
@@ -726,7 +728,109 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     });
   }
 
+  function dividirDias(texto){
+    return String(texto||'').split(/\n(?=[#*\s]*DIA\s+\d+)/i).map(function(p){
+      var m=p.match(/DIA\s+(\d+)/i);
+      return m?{num:Number(m[1]),texto:p.trim()}:null;
+    }).filter(Boolean);
+  }
+  function atualizarSeletorDias(texto){
+    var sel=$('cardapio-dia'),anterior=sel.value,dias=dividirDias(texto);
+    sel.innerHTML='';
+    dias.forEach(function(d){
+      var o=document.createElement('option');
+      o.value=String(d.num);
+      o.textContent='DIA '+d.num;
+      sel.appendChild(o);
+    });
+    if(!dias.length){
+      var vazio=document.createElement('option');
+      vazio.value='';
+      vazio.textContent='Nenhum dia identificado';
+      sel.appendChild(vazio);
+    }
+    if(anterior&&sel.querySelector('option[value="'+anterior+'"]'))sel.value=anterior;
+  }
+  function indiceRefeicao(nome){
+    var s=norm(nome);
+    if(/ceia/.test(s))return 5;
+    if(/jantar|janta/.test(s))return 4;
+    if(/almoco/.test(s))return 2;
+    if(/cafe|desjejum/.test(s)&&!/lanche/.test(s))return 0;
+    if(/colacao|manha/.test(s))return 1;
+    return 3;
+  }
+  function achaTaco(nome){
+    var i=buscar(nome)[0];
+    if(i===undefined){
+      var pal=nome.split(/[ ,(]+/).filter(Boolean).slice(0,2).join(' ');
+      i=pal?buscar(pal)[0]:undefined;
+    }
+    return i;
+  }
+  function estruturarDia(textoDia){
+    var prompt='Converta o cardápio abaixo em JSON para lançamento no plano. Responda somente JSON no formato {"refeicoes":[{"nome":"nome da refeição","alimentos":[{"alimento":"nome do alimento e preparo","gramas":0,"kcal":0,"proteina":0,"carboidrato":0,"gordura":0}]}]}. '+
+      'Em "gramas", informe a quantidade do alimento em gramas (converta medidas caseiras pela referência usual). Em kcal, proteina, carboidrato e gordura, informe os valores da porção indicada. Se não souber um valor, use 0 e não invente precisão. Use os nomes das refeições como aparecem no cardápio. Não inclua observações, dicas de preparo nem substituições como alimentos.\n\nCARDÁPIO:\n'+textoDia;
+    return perguntarIA(prompt,true).then(function(t){
+      var dados;
+      try{dados=JSON.parse(t);}catch(e){throw new Error('Não consegui organizar os alimentos deste dia. O texto foi salvo; tente lançar de novo.');}
+      return dados&&Array.isArray(dados.refeicoes)?dados.refeicoes:[];
+    });
+  }
+  function converterParaLancamento(refeicoes){
+    var grupos=REFEICOES.map(function(){return [];});
+    refeicoes.forEach(function(r){
+      var idx=indiceRefeicao(String(r.nome||''));
+      (Array.isArray(r.alimentos)?r.alimentos:[]).forEach(function(a){
+        var nome=String(a.alimento||'').trim(),g=n(a.gramas);
+        if(!nome||g<=0)return;
+        var i=achaTaco(nome);
+        if(i!==undefined){grupos[idx].push(calcItem(taco[i],g));return;}
+        grupos[idx].push({nome:nome,g:g,kcal:n(a.kcal),prot:n(a.proteina),carb:n(a.carboidrato),gord:n(a.gordura),est:true});
+      });
+    });
+    return grupos;
+  }
   function salvarCardapio(){
+    var nome=pacienteAtual(),texto=$('cardapio-editor').value.trim();
+    if(!nome||!texto){salvarCardapioTexto();return;}
+    var num=Number($('cardapio-dia').value);
+    var dia=dividirDias(texto).filter(function(d){return d.num===num;})[0];
+    if(!dia){
+      salvarCardapioTexto();
+      $('cardapio-status').textContent='Texto salvo, mas não encontrei o dia escolhido. Escreva "DIA 1", "DIA 2" etc. no início de cada dia para lançar os alimentos.';
+      return;
+    }
+    var jaTem=[].concat.apply([],lancDe(nome)).length>0;
+    salvarCardapioTexto();
+    atualizarSeletorDias(texto);
+    $('cardapio-dia').value=String(num);
+    if(jaTem&&!confirm('Substituir os alimentos já lançados na aba de refeições pelos do DIA '+num+'?')){
+      $('cardapio-status').textContent='Texto salvo. Os alimentos do DIA '+num+' não foram lançados.';
+      return;
+    }
+    var botao=$('cardapio-salvar');
+    botao.disabled=true;
+    $('cardapio-status').textContent='Organizando os alimentos do DIA '+num+' para lançar no plano...';
+    estruturarDia(dia.texto).then(function(refeicoes){
+      if(!refeicoes.length)throw new Error('Não encontrei alimentos no DIA '+num+'. O texto foi salvo.');
+      var grupos=converterParaLancamento(refeicoes);
+      lanc[nome]=grupos;
+      salvarLanc();
+      if(!atual||atual.paciente!==nome){
+        if(planos[nome])atual=planos[nome];
+        else if(!calcular())throw new Error('Preencha idade, peso e altura para mostrar o plano. O texto foi salvo.');
+      }
+      render();
+      var est=[].concat.apply([],grupos).filter(function(x){return x.est;}).length;
+      $('cardapio-status').textContent='Alimentos do DIA '+num+' lançados em Refeições e alimentos lançados.'+
+        (est?' '+est+' alimento(s) fora da TACO estão com valores estimados pela IA: confira.':'');
+      $('pl-resultado').scrollIntoView({behavior:'smooth',block:'start'});
+    }).catch(function(err){
+      $('cardapio-status').textContent=err.message||'Não foi possível lançar os alimentos.';
+    }).then(function(){botao.disabled=false;});
+  }
+  function salvarCardapioTexto(){
     var nome=pacienteAtual();
     if(!nome){
       $('cardapio-status').textContent='Selecione uma paciente antes de salvar.';
