@@ -472,7 +472,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     return '<div class="subs"><small>Substituições sugeridas, toque em uma opção para trocar:</small>'+
       s.itens.map(function(x,k){
         return '<button class="res" type="button" data-acao="troca" data-i="'+i+'" data-j="'+j+'" data-s="'+k+'">'+
-          esc(x.nome)+' ('+Math.round(x.g)+' g)'+(x.est?' · estimativa da IA':'')+'</button>';
+          esc(x.nome)+' ('+Math.round(x.g)+' g)'+(x.est?' · fora da TACO':'')+'</button>';
       }).join('')+'</div>';
   }
 
@@ -481,7 +481,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     var t=totais(itens),q=buscas[i]||'',g=gramasV[i]||100;
     var lista=itens.map(function(it,j){
       var s=subs[i+'-'+j];
-      return '<div class="item"><span>'+esc(it.nome)+(it.est?' (estimativa da IA)':'')+' ('+Math.round(it.g)+' g): '+
+      return '<div class="item"><span>'+esc(it.nome)+(it.est?' (fora da TACO)':'')+' ('+Math.round(it.g)+' g): '+
         Math.round(it.kcal)+' kcal · P '+r1(it.prot)+' g · C '+r1(it.carb)+' g · G '+r1(it.gord)+' g</span>'+
         '<span><button class="mini" type="button" data-acao="subs" data-i="'+i+'" data-j="'+j+'">Substituições</button>'+
         '<button class="mini" type="button" data-acao="rem" data-i="'+i+'" data-j="'+j+'">Remover</button></span>'+
@@ -777,6 +777,34 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       return dados&&Array.isArray(dados.refeicoes)?dados.refeicoes:[];
     });
   }
+  function extrairRefeicoesLocal(textoDia){
+    var refeicoes=[],atualR=null,ignorados=0;
+    String(textoDia||'').split(/\r?\n/).forEach(function(linha){
+      if(!linha.trim())return;
+      if(/^\s{2,}|^\t/.test(linha))return;
+      var l=linha.replace(/[*#_`]/g,'').trim();
+      if(/^DIA\s+\d+/i.test(l))return;
+      var marcador=/^([-•]|\d+[.)])\s+/.test(l);
+      var txt=l.replace(/^([-•]|\d+[.)])\s+/,'').trim();
+      if(!marcador){
+        if(txt.length<60&&!/\d+\s*g\b/i.test(txt)&&/caf[eé]|colaç|colac|almoç|almoc|lanche|jantar|janta|ceia|pós|pos-treino|sobremesa|desjejum|refei/i.test(txt)){
+          atualR={nome:txt.replace(/\s*[\(\[].*$/,'').replace(/[:\-–\s]+$/,'')||'Refeição',alimentos:[]};
+          refeicoes.push(atualR);
+        }
+        return;
+      }
+      if(/^(obs|observa|substitu|sugest|dica|nota)/i.test(txt))return;
+      if(!atualR){atualR={nome:'Refeição',alimentos:[]};refeicoes.push(atualR);}
+      var m=txt.match(/(\d+(?:[.,]\d+)?)\s*g\b/i);
+      var gramas=m?n(m[1]):0;
+      var nome=txt.replace(/\(.*?\)/g,'').split(':')[0].replace(/\s+\d.*$/,'').replace(/\s*[-–]\s*$/,'').replace(/[,;.\s]+$/,'').trim();
+      if(!nome)return;
+      if(gramas<=0){ignorados++;return;}
+      atualR.alimentos.push({alimento:nome,gramas:gramas,kcal:0,proteina:0,carboidrato:0,gordura:0});
+    });
+    refeicoes.ignorados=ignorados;
+    return refeicoes;
+  }
   function converterParaLancamento(refeicoes){
     var grupos=REFEICOES.map(function(){return [];});
     refeicoes.forEach(function(r){
@@ -812,7 +840,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
     var botao=$('cardapio-salvar');
     botao.disabled=true;
     $('cardapio-status').textContent='Organizando os alimentos do DIA '+num+' para lançar no plano...';
-    estruturarDia(dia.texto).then(function(refeicoes){
+    Promise.resolve(extrairRefeicoesLocal(dia.texto)).then(function(refeicoes){
       if(!refeicoes.length)throw new Error('Não encontrei alimentos no DIA '+num+'. O texto foi salvo.');
       var grupos=converterParaLancamento(refeicoes);
       lanc[nome]=grupos;
@@ -824,7 +852,7 @@ main{flex:1;min-width:0;padding:clamp(18px,3vw,36px)}
       render();
       var est=[].concat.apply([],grupos).filter(function(x){return x.est;}).length;
       $('cardapio-status').textContent='Alimentos do DIA '+num+' lançados em Refeições e alimentos lançados.'+
-        (est?' '+est+' alimento(s) fora da TACO estão com valores estimados pela IA: confira.':'');
+        (est?' '+est+' alimento(s) fora da TACO ficaram sem valores: confira.':'')+(refeicoes.ignorados?' '+refeicoes.ignorados+' item(ns) sem gramas não foram lançados: inclua manualmente.':'');
       $('pl-resultado').scrollIntoView({behavior:'smooth',block:'start'});
     }).catch(function(err){
       $('cardapio-status').textContent=err.message||'Não foi possível lançar os alimentos.';
