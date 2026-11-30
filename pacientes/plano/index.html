@@ -326,9 +326,7 @@ function calcular(){
 }
 function modeloSel(){var v=$('pl-modelo').value;return v===''?null:(modelos[+v]||null)}
 function promptCardapio(){
- var d=atual,m=modeloSel(),dias=Math.min(7,Math.max(1,parseInt($('pl-dias').value,10)||7)),pref=$('pl-preferencias
-
-').value.trim();
+ var d=atual,m=modeloSel(),dias=Math.min(7,Math.max(1,parseInt($('pl-dias').value,10)||7)),pref=$('pl-preferencias').value.trim();
  var refs=d.refs.map(function(x){return '- '+x.nome+': '+x.kcal+' kcal (P '+x.prot+' g, C '+x.carb+' g, G '+x.gord+' g)'}).join('\n');
  return 'Monte um cardápio em texto simples para '+dias+' dia(s) da semana, seguindo o modelo abaixo.\n\n'
  +'Metas diárias: '+d.kcal+' kcal; proteínas '+d.prot+' g; carboidratos '+d.carb+' g; gorduras '+d.gord+' g.\nDistribuição por refeição:\n'+refs+'\n\n'
