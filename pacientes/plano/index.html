@@ -104,8 +104,22 @@ textarea{resize:vertical}
   <label>Altura (m)<input id="pl-altura" placeholder="Ex.: 1,65"></label>
   <label>Atividade física<select id="pl-ativ"><option value="1.2">Sedentária</option><option value="1.375">Leve</option><option value="1.55" selected>Moderada</option><option value="1.725">Intensa</option></select></label>
   <label>Objetivo<select id="pl-obj"><option value="emagrecimento">Emagrecimento</option><option value="manutencao">Manutenção</option><option value="hipertrofia">Hipertrofia</option></select></label>
+  <label>Data da consulta<input type="date" id="pl-data"></label>
  </div>
  <div class="acoes"><button class="btn" id="pl-calcular">Calcular metas</button><button class="btn secundario" id="pl-salvar">Salvar metas</button></div>
+</section>
+
+<section class="cartao">
+ <h1>Dados da nutricionista</h1>
+ <p>Estes dados aparecem no cabeçalho do PDF do plano.</p>
+ <div class="form">
+  <label>Nome<input id="nut-nome"></label>
+  <label>CRN<input id="nut-crn" placeholder="Ex.: CRN-3 12345"></label>
+  <label>Telefone<input id="nut-tel"></label>
+  <label>E-mail<input id="nut-email"></label>
+ </div>
+ <div class="acoes"><button class="btn" id="nut-salvar">Salvar dados</button></div>
+ <p class="status" id="nut-status" role="status"></p>
 </section>
 
 <section class="cartao" id="gerador">
@@ -154,6 +168,7 @@ var MODELO_IA='gemini-2.5-flash',MODELOS_KEY='modelos_alimentares',CARD_KEY='car
 var REF=[['Café da manhã',.20],['Lanche da manhã',.10],['Almoço',.30],['Lanche da tarde',.10],['Jantar',.25],['Ceia',.05]];
 var OBJ={emagrecimento:['Emagrecimento',-400,1.8],manutencao:['Manutenção',0,1.4],hipertrofia:['Hipertrofia',300,2]};
 var DIAS=[['seg','Segunda-feira','SEGUNDA-FEIRA'],['ter','Terça-feira','TERÇA-FEIRA'],['qua','Quarta-feira','QUARTA-FEIRA'],['qui','Quinta-feira','QUINTA-FEIRA'],['sex','Sexta-feira','SEXTA-FEIRA'],['sab','Sábado','SÁBADO'],['dom','Domingo','DOMINGO']];
+var STOP={de:1,da:1,do:1,com:1,e:1,a:1,o:1};
 function $(id){return document.getElementById(id)}
 function ler(k,d){try{var x=localStorage.getItem(k);return x===null?d:JSON.parse(x)}catch(e){return d}}
 function gravar(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
@@ -161,6 +176,7 @@ function esc(t){var x=document.createElement('div');x.textContent=t==null?'':Str
 function norm(s){return String(s==null?'':s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')}
 function n(v){var x=parseFloat(String(v==null?'':v).replace(',','.'));return isFinite(x)?x:0}
 function r1(x){return Math.round(x*10)/10}
+function hojeIso(){var t=new Date();return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')}
 function diaNome(k){var x=DIAS.filter(function(d){return d[0]===k})[0];return x?x[1]:k}
 function novoDia(){return REF.map(function(){return []})}
 function contar(L){return L.reduce(function(s,a){return s+a.length},0)}
@@ -186,14 +202,19 @@ function lancDe(nome,dia){
 }
 function salvarLanc(){gravar(LANC_KEY,lanc)}
 function buscar(q){
- var termo=norm(q).trim(),out=[];
- if(!termo)return out;
- for(var i=0;i<taco.length&&out.length<8;i++)if(norm(taco[i].nome).indexOf(termo)>=0)out.push(i);
- return out;
+ var toks=norm(q).replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(function(t){return t&&!STOP[t]}),out=[];
+ if(!toks.length||!taco.length)return out;
+ for(var i=0;i<taco.length;i++){
+  var nm=norm(taco[i].nome);
+  if(toks.every(function(t){return nm.indexOf(t)>=0}))out.push({i:i,s:nm.indexOf(toks[0])===0?0:1,l:nm.length});
+ }
+ out.sort(function(a,b){return a.s-b.s||a.l-b.l});
+ return out.slice(0,8).map(function(x){return x.i});
 }
 function achaTaco(nome){
- var i=buscar(nome)[0];
- if(i===undefined){var p=String(nome).replace(/\(.*?\)/g,'').split(/[ ,]+/).filter(Boolean).slice(0,2).join(' ');if(p.length>3)i=buscar(p)[0]}
+ var limpo=String(nome).replace(/\(.*?\)/g,' ');
+ var i=buscar(limpo)[0];
+ if(i===undefined){var p=limpo.split(/[ ,]+/).filter(function(t){return t&&!STOP[norm(t)]}).slice(0,1).join(' ');if(p.length>3)i=buscar(p)[0]}
  return i;
 }
 function perguntarIA(prompt,json){
@@ -434,6 +455,10 @@ function exportarPDF(){
  if(!d||!d.refs){if(st)st.textContent='Calcule as metas e monte o plano antes de exportar.';return}
  if(!window.jspdf){if(st)st.textContent='Não consegui carregar o gerador de PDF. Verifique a conexão e tente de novo.';return}
  if(st)st.textContent='Gerando PDF...';
+ var P=pacientes.filter(function(x){return x.nome===pac})[0]||{};
+ var nut=ler('nutri_dados',{})||{};
+ var dataIso=$('pl-data').value||hojeIso(),dataTxt=dataIso.split('-').reverse().join('/');
+ var sexoTxt=d.sexo==='m'?'Masculino':'Feminino';
  var pego=function(data){
   var doc=new window.jspdf.jsPDF({unit:'mm',format:'a4'}),W=210,H=297,M=14,L=W-M*2,y=0;
   var fundo=function(){
@@ -445,25 +470,37 @@ function exportarPDF(){
    doc.setFont('times',negrito?'bold':'normal');doc.setFontSize(tam);doc.setTextColor(cor[0],cor[1],cor[2]);
    doc.splitTextToSize(String(t==null?'':t),L).forEach(function(l){if(y>H-18)nova();doc.text(l,M,y);y+=tam*.5+1.2});
   };
+  var linha=function(rot,val){if(val==null||String(val).trim()==='')return;txt(rot+': '+val,11,ESC,false)};
   var sep=function(){y+=2;if(y>H-18)nova();doc.setDrawColor(209,169,165);doc.line(M,y,W-M,y);y+=5};
-  var SAGE=[122,129,108],ESC=[59,51,44],ROSA=[174,105,101];
+  var SAGE=[122,129,108],ESC=[59,51,44];
   fundo();y=22;
-  txt('Plano alimentar de '+pac,22,SAGE,true);
-  txt('Metas: '+d.kcal+' kcal · P '+d.prot+' g · C '+d.carb+' g · G '+d.gord+' g',12,ESC,false);
-  txt('Valores estimados para revisão profissional.',11,ROSA,false);
+  txt('Plano alimentar',22,SAGE,true);
+  txt(pac,14,ESC,true);
+  linha('Idade',d.idade?d.idade+' anos':'');
+  linha('Sexo',sexoTxt);
+  linha('Peso',d.peso?d.peso+' kg':'');
+  linha('Altura',d.alt?String(d.alt).replace('.',',')+' m':'');
+  linha('Objetivo',d.objetivo);
+  linha('Restrições alimentares',P.restricoes);
+  linha('Data da consulta',dataTxt);
+  if(nut.nome||nut.crn||nut.tel||nut.email){
+   sep();
+   linha('Nutricionista',nut.nome);
+   linha('CRN',nut.crn);
+   var contato=[nut.tel,nut.email].filter(function(x){return x&&String(x).trim()}).join(' · ');
+   linha('Contato',contato);
+  }
+  sep();
   var algum=false;
   DIAS.forEach(function(x){
    var dia=lanc[pac]&&lanc[pac][x[0]];if(!dia||!contar(dia))return;
-   algum=true;sep();txt(x[1],16,SAGE,true);
-   var tot={kcal:0,prot:0,carb:0,gord:0};
+   algum=true;txt(x[1],16,SAGE,true);
    dia.forEach(function(itens,i){
     if(!itens.length)return;
-    var t=totais(itens);
-    tot.kcal+=t.kcal;tot.prot+=t.prot;tot.carb+=t.carb;tot.gord+=t.gord;
     txt(REF[i][0],12,SAGE,true);
-    itens.forEach(function(it){txt('• '+it.nome+' ('+Math.round(it.g)+' g): '+Math.round(it.kcal)+' kcal · P '+r1(it.prot)+' g · C '+r1(it.carb)+' g · G '+r1(it.gord)+' g'+(it.estimado?' (estimativa: confira)':''),10.5,ESC,false)});
+    itens.forEach(function(it){txt('• '+it.nome+' ('+Math.round(it.g)+' g)',10.5,ESC,false)});
    });
-   txt('Total do dia: '+Math.round(tot.kcal)+' kcal · P '+r1(tot.prot)+' g · C '+r1(tot.carb)+' g · G '+r1(tot.gord)+' g',11,ESC,true);
+   y+=3;
   });
   if(!algum)txt('Nenhum alimento lançado ainda.',12,ESC,false);
   doc.save('plano-'+pac.replace(/\s+/g,'-')+'.pdf');
@@ -512,6 +549,10 @@ $('pl-salvar').addEventListener('click',function(){
  var b=this;
  if(calcular()&&atual&&atual.paciente){planos[atual.paciente]=atual;gravar('planos',planos);b.textContent='Metas salvas'}
 });
+$('nut-salvar').addEventListener('click',function(){
+ gravar('nutri_dados',{nome:$('nut-nome').value.trim(),crn:$('nut-crn').value.trim(),tel:$('nut-tel').value.trim(),email:$('nut-email').value.trim()});
+ $('nut-status').textContent='Dados salvos neste navegador.';
+});
 $('pl-gerar').addEventListener('click',gerarIA);
 $('pl-prompt-gerar').addEventListener('click',function(){
  if(!atual){$('pl-ia-status').textContent='Calcule as metas antes de gerar o prompt.';return}
@@ -528,6 +569,9 @@ $('cardapio-apagar').addEventListener('click',function(){
  delete cardapios[pac];gravar(CARD_KEY,cardapios);
  $('cardapio-editor').value='';$('cardapio-status').textContent='Rascunho apagado. Os alimentos já lançados permanecem.';
 });
+var nutri=ler('nutri_dados',{})||{};
+$('nut-nome').value=nutri.nome||'';$('nut-crn').value=nutri.crn||'';$('nut-tel').value=nutri.tel||'';$('nut-email').value=nutri.email||'';
+$('pl-data').value=hojeIso();
 carregarModelos();
 popular();
 })();
