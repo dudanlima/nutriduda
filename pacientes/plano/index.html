@@ -195,23 +195,6 @@ function achaTaco(nome){
  if(i===undefined){var p=String(nome).replace(/\(.*?\)/g,'').split(/[ ,]+/).filter(Boolean).slice(0,2).join(' ');if(p.length>3)i=buscar(p)[0]}
  return i;
 }
-function criarItem(x){
- var g=x.g||100,i=achaTaco(x.nome);
- if(i!==undefined)return calcItem(taco[i],g);
-return {nome:x.nome,g:g,kcal:0,prot:0,carb:0,gord:0,semTaco:true};
-}
-function itemDeValores(x){
- var nome=String(x&&(x.alimento||x.nome)||'').trim(),g=n(x&&x.gramas)||100,i=achaTaco(nome);
- if(i!==undefined)return calcItem(taco[i],g);
- return {nome:nome,g:g,kcal:n(x&&x.kcal),prot:n(x&&x.proteina),carb:n(x&&x.carboidrato),gord:n(x&&x.gordura),estimado:true};
-}
-function lerLista(t){
- var v;
- try{v=JSON.parse(t)}catch(e){var s=String(t||''),a=s.indexOf('['),b=s.lastIndexOf(']');if(a<0||b<a)throw new Error('a resposta não veio em JSON.');v=JSON.parse(s.slice(a,b+1))}
- if(!Array.isArray(v))v=(v&&(v.substituicoes||v.alternativas||v.itens||v.alimentos))||[];
- if(!Array.isArray(v)||!v.length)throw new Error('nenhum item encontrado na resposta.');
- return v;
-}
 function perguntarIA(prompt,json){
  var key=localStorage.getItem('gemini_key');
  if(!key)return Promise.reject(new Error('não há chave da API salva neste navegador.'));
@@ -221,15 +204,35 @@ function perguntarIA(prompt,json){
  .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j&&j.error&&j.error.message||'erro HTTP '+r.status);return j})})
  .then(function(j){var p=j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts;if(!p)throw new Error('a API não devolveu uma resposta.');return p.map(function(x){return x.text||''}).join('').trim()});
 }
+/* Substituições em texto: uma linha por alimento, campos separados por | */
 function promptSubs(it){
- return 'Você auxilia uma nutricionista brasileira. Sugira exatamente 4 substituições para o alimento "'+it.nome+'" ('+Math.round(it.g)+' g), mantendo função semelhante na refeição e valor energético próximo. Considere alimentos comuns no Brasil. Informe os valores da porção indicada em gramas, não por 100 g. Se não souber algum valor, use null. Responda somente um JSON válido, sem texto adicional, neste formato: [{"alimento":"nome curto","gramas":100,"kcal":123,"proteina":5,"carboidrato":20,"gordura":3}]';
+ return 'Você auxilia uma nutricionista brasileira. Sugira exatamente 4 substituições para o alimento "'+it.nome+'" ('+Math.round(it.g)+' g), mantendo função semelhante na refeição e valor energético próximo. Considere alimentos comuns no Brasil.\n\n'
+ +'Responda somente em texto simples, sem JSON, sem tabela, sem negrito e sem comentários. Escreva uma linha por substituição, neste formato:\n'
+ +'Alimento | gramas | kcal | proteína g | carboidrato g | gordura g\n\n'
+ +'Os valores de kcal e macronutrientes são da quantidade indicada em gramas (a porção), não por 100 g. Use ponto como separador decimal. Se não souber algum valor, escreva - no lugar do número.\n\n'
+ +'Exemplo:\nPão integral | 50 | 130 | 4.5 | 25 | 2\nTapioca | 60 | 150 | 0.2 | 36 | 0.1';
+}
+function linhasParaItens(texto){
+ return String(texto||'').split(/\r?\n/)
+  .map(function(l){return l.replace(/^\s*(?:\d+[.)]|[-*•])\s*/,'').replace(/\*\*/g,'').trim()})
+  .filter(Boolean)
+  .map(function(l){
+   var p=l.split('|').map(function(x){return x.trim()});
+   if(p.length<6)return null;
+   var nome=p[0],g=n(p[1])||100;
+   if(!nome)return null;
+   var i=achaTaco(nome);
+   if(i!==undefined)return calcItem(taco[i],g);
+   return {nome:nome,g:g,kcal:n(p[2]),prot:n(p[3]),carb:n(p[4]),gord:n(p[5]),estimado:true};
+  })
+  .filter(Boolean);
 }
 function pedirSubs(i,j){
  var k=i+'-'+j,it=lancDe(atual.paciente,diaAtual)[i][j],pr=promptSubs(it);
  subs[k]={carregando:true};mostrar(atual);
- perguntarIA(pr,true).then(function(t){
-  var itens=lerLista(t).slice(0,4).map(itemDeValores).filter(function(x){return x.nome});
-  if(!itens.length)throw new Error('nenhuma substituição válida.');
+ perguntarIA(pr,false).then(function(t){
+  var itens=linhasParaItens(t).slice(0,4);
+  if(!itens.length)throw new Error('a resposta não veio no formato pedido.');
   subs[k]={itens:itens};
  }).catch(function(e){
   subs[k]={prompt:pr,erro:'A chamada à IA não funcionou ('+e.message+'). Cole o prompt em outra IA e traga a resposta aqui.',resposta:''};
@@ -237,13 +240,12 @@ function pedirSubs(i,j){
 }
 function usarResposta(i,j){
  var k=i+'-'+j,el=document.getElementById('sub-resposta-'+i+'-'+j),txt=el?el.value:'';
- try{
-  var itens=lerLista(txt).slice(0,4).map(itemDeValores).filter(function(x){return x.nome});
-  if(!itens.length)throw new Error('vazio');
-  subs[k]={itens:itens};
- }catch(e){
+ var itens=linhasParaItens(txt).slice(0,4);
+ if(itens.length){subs[k]={itens:itens}}
+ else{
   subs[k]=subs[k]||{prompt:'',resposta:''};
-  subs[k].resposta=txt;subs[k].erro='Não consegui ler essa resposta. Cole o JSON completo devolvido pela outra IA.';
+  subs[k].resposta=txt;
+  subs[k].erro='Não consegui ler essa resposta. Cole uma linha por substituição, no formato: Alimento | gramas | kcal | proteína | carboidrato | gordura.';
  }
  mostrar(atual);
 }
@@ -289,7 +291,7 @@ function listaBusca(i,idx){
 function painelSubs(i,j,s){
  if(s.carregando)return '<div class="painel-subs">Consultando a IA...</div>';
  if(s.itens)return '<div class="painel-subs"><small>Substituições sugeridas. Toque em uma para trocar:</small>'+s.itens.map(function(x,k){return '<button class="resultado" type="button" data-acao="troca" data-i="'+i+'" data-j="'+j+'" data-s="'+k+'">'+esc(x.nome)+' ('+Math.round(x.g)+' g) · '+Math.round(x.kcal)+' kcal · P '+r1(x.prot)+' g · C '+r1(x.carb)+' g · G '+r1(x.gord)+' g'+(x.estimado?' · estimativa, confira':'')+'</button>'}).join('')+'<div class="acoes"><button class="mini" type="button" data-acao="fechar-sub" data-i="'+i+'" data-j="'+j+'">Fechar</button></div></div>';
- return '<div class="painel-subs"><strong>A chamada à API falhou. Use este prompt em outra IA:</strong><textarea readonly>'+esc(s.prompt||'')+'</textarea><div class="acoes"><button class="mini" type="button" data-acao="copiar-sub" data-i="'+i+'" data-j="'+j+'">Copiar prompt</button></div><label>Resposta da outra IA<textarea id="sub-resposta-'+i+'-'+j+'" placeholder="Cole aqui o JSON devolvido pela outra IA">'+esc(s.resposta||'')+'</textarea></label><div class="acoes"><button class="mini" type="button" data-acao="importar-sub" data-i="'+i+'" data-j="'+j+'">Usar estas substituições</button><button class="mini" type="button" data-acao="fechar-sub" data-i="'+i+'" data-j="'+j+'">Fechar</button></div><small>'+esc(s.erro||'')+'</small></div>';
+ return '<div class="painel-subs"><strong>A chamada à API falhou. Use este prompt em outra IA:</strong><textarea readonly>'+esc(s.prompt||'')+'</textarea><div class="acoes"><button class="mini" type="button" data-acao="copiar-sub" data-i="'+i+'" data-j="'+j+'">Copiar prompt</button></div><label>Resposta da outra IA (uma linha por substituição)<textarea id="sub-resposta-'+i+'-'+j+'" placeholder="Ex.: Tapioca | 60 | 150 | 0.2 | 36 | 0.1">'+esc(s.resposta||'')+'</textarea></label><div class="acoes"><button class="mini" type="button" data-acao="importar-sub" data-i="'+i+'" data-j="'+j+'">Usar estas substituições</button><button class="mini" type="button" data-acao="fechar-sub" data-i="'+i+'" data-j="'+j+'">Fechar</button></div><small>'+esc(s.erro||'')+'</small></div>';
 }
 function blocoRef(d,i){
  var L=lancDe(d.paciente,diaAtual),itens=L[i],t=totais(itens),q=buscas[i]||'',g=gramas[i]||100,ref=d.refs[i];
@@ -297,7 +299,7 @@ function blocoRef(d,i){
   var s=subs[i+'-'+j],aviso=it.semTaco?' (sem valor na TACO: confira)':(it.estimado?' (estimativa: confira)':'');
   return '<div class="item"><span class="item-texto">'+esc(it.nome)+aviso+' ('+Math.round(it.g)+' g): '+Math.round(it.kcal)+' kcal · P '+r1(it.prot)+' g · C '+r1(it.carb)+' g · G '+r1(it.gord)+' g</span><span class="item-acoes"><button class="mini" type="button" data-acao="subs" data-i="'+i+'" data-j="'+j+'">Substituições</button><button class="mini" type="button" data-acao="rem" data-i="'+i+'" data-j="'+j+'">Remover</button></span>'+(s?painelSubs(i,j,s):'')+'</div>';
  }).join('')||'<p class="vazio">Nenhum alimento lançado ainda.</p>';
- return '<div class="refeicao"><b>'+esc(ref.nome)+'</b><small>Meta: '+ref.kcal+' kcal · P '+ref.prot+' g · C '+ref.carb+' g · G '+ref.gord+' g</small><small>Lançado: '+Math.round(t.kcal)+' kcal · P '+r1(t.prot)+' g · C '+r1(t.carb)+' g · G '+r1(t.gord)+' g</small>'+lista+'<div class="busca"><input type="search" placeholder="Buscar alimento na TACO" data-busca="'+i+'" value="'+esc(q)+'"><input type="number" min="1" data-gramas="'+i+'" value="'+g+'" title="Gramas"></div><div id="res-'+i+'">'+listaBusca(i,buscar(q))+'</div></div>';
+ return '<div class="refeicao"><b>'+esc(d.refs[i].nome)+'</b><small>Meta: '+d.refs[i].kcal+' kcal · P '+d.refs[i].prot+' g · C '+d.refs[i].carb+' g · G '+d.refs[i].gord+' g</small><small>Lançado: '+Math.round(t.kcal)+' kcal · P '+r1(t.prot)+' g · C '+r1(t.carb)+' g · G '+r1(t.gord)+' g</small>'+lista+'<div class="busca"><input type="search" placeholder="Buscar alimento na TACO" data-busca="'+i+'" value="'+esc(q)+'"><input type="number" min="1" data-gramas="'+i+'" value="'+g+'" title="Gramas"></div><div id="res-'+i+'">'+listaBusca(i,buscar(q))+'</div></div>';
 }
 function mostrar(d){
  if(!d||!d.refs)return;
@@ -372,14 +374,26 @@ function estimarSemTaco(){
  var pac=paciente(),st=$('cardapio-status'),pend=[];
  Object.keys(lanc[pac]||{}).forEach(function(d){(lanc[pac][d]||[]).forEach(function(L){L.forEach(function(it){if(it.semTaco)pend.push(it)})})});
  if(!pend.length){st.textContent='Não há alimentos sem valor na TACO.';return}
- var lista=pend.map(function(x){return x.nome+' ('+Math.round(x.g)+' g)'}).join('; ');
- var pr='Estime kcal e macronutrientes de cada alimento da lista para a quantidade indicada (porção, não por 100 g). Lista: '+lista+'. Responda somente um JSON: um array na mesma ordem, cada item no formato {"kcal":number,"proteina":number,"carboidrato":number,"gordura":number}. Se não souber, use null.';
+ var lista=pend.map(function(x){return '- '+x.nome+' ('+Math.round(x.g)+' g)'}).join('\n');
+ var pr='Estime kcal e macronutrientes de cada alimento da lista para a quantidade indicada (a porção, não por 100 g).\n\n'
+ +'Responda somente em texto simples, sem JSON, sem tabela e sem comentários. Uma linha por alimento, neste formato:\n'
+ +'Alimento | gramas | kcal | proteína | carboidrato | gordura\n'
+ +'Use o mesmo nome da lista. Use ponto como separador decimal e escreva - quando não souber um valor.\n\n'
+ +'Alimentos:\n'+lista;
  st.textContent='Estimando valores...';
- perguntarIA(pr,true).then(function(t){
-  var v=lerLista(t);
-  pend.forEach(function(it,k){var x=v[k]||{};it.kcal=n(x.kcal);it.prot=n(x.proteina);it.carb=n(x.carboidrato);it.gord=n(x.gordura);it.semTaco=false;it.estimado=true});
+ perguntarIA(pr,false).then(function(t){
+  var mapa={};
+  String(t||'').split(/\r?\n/).forEach(function(l){
+   var p=l.replace(/^\s*(?:\d+[.)]|[-*•])\s*/,'').replace(/\*\*/g,'').split('|').map(function(x){return x.trim()});
+   if(p.length>=6)mapa[norm(p[0])]=p;
+  });
+  var qtd=0;
+  pend.forEach(function(it){
+   var p=mapa[norm(it.nome)];if(!p)return;
+   it.kcal=n(p[2]);it.prot=n(p[3]);it.carb=n(p[4]);it.gord=n(p[5]);it.semTaco=false;it.estimado=true;qtd++;
+  });
   salvarLanc();
-  st.textContent='Valores estimados para '+pend.length+' alimento(s). Confira antes de usar.';
+  st.textContent=qtd?'Valores estimados para '+qtd+' alimento(s). Confira antes de usar.':'Não consegui ler as estimativas. Tente de novo.';
   if(atual)mostrar(atual);
  }).catch(function(e){st.textContent='Não consegui estimar ('+e.message+'). Tente de novo.'});
 }
@@ -444,7 +458,7 @@ function exportarPDF(){
     var t=totais(itens);
     tot.kcal+=t.kcal;tot.prot+=t.prot;tot.carb+=t.carb;tot.gord+=t.gord;
     txt(REF[i][0],12,SAGE,true);
-    itens.forEach(function(it){txt('• '+it.nome+' ('+Math.round(it.g)+' g): '+Math.round(it.kcal)+' kcal · P '+r1(it.prot)+' g · C '+r1(it.carb)+' g · G '+r1(it.gord)+' g'+(it.semTaco?' (sem valor na TACO: confira)':(it.estimado?' (estimativa: confira)':'')),10.5,ESC,false)});
+    itens.forEach(function(it){txt('• '+it.nome+' ('+Math.round(it.g)+' g): '+Math.round(it.kcal)+' kcal · P '+r1(it.prot)+' g · C '+r1(it.carb)+' g · G '+r1(it.gord)+' g'+(it.estimado?' (estimativa: confira)':''),10.5,ESC,false)});
    });
    txt('Total do dia: '+Math.round(tot.kcal)+' kcal · P '+r1(tot.prot)+' g · C '+r1(tot.carb)+' g · G '+r1(tot.gord)+' g',11,ESC,true);
   });
@@ -470,11 +484,12 @@ $('pl-resultado').addEventListener('click',function(e){
  var b=e.target.closest?e.target.closest('[data-acao]'):null;
  if(!b||!atual)return;
  var a=b.getAttribute('data-acao'),i=+b.getAttribute('data-i'),j=+b.getAttribute('data-j');
- var L=lancDe(atual.paciente,diaAtual);
+ var L=lancDe(atual.paciente,diaAtual),k=i+'-'+j;
  if(a==='add'){L[i].push(calcItem(taco[+b.getAttribute('data-t')],gramas[i]||100));buscas[i]='';salvarLanc();mostrar(atual)}
- else if(a==='rem'){L[i].splice(j,1);delete subs[i+'-'+j];salvarLanc();mostrar(atual)}
- else if(a==='subs'){var k=i+'-'+j;if(subs[k]&&subs[k].carregando)return;if(subs[k]){delete subs[k];mostrar(atual);return}pedirSubs(i,j)}
- else if(a==='troca'){var s=subs[i+'-'+j];if(!s||!s.itens)return;L[i][j]=s.itens[+b.getAttribute('data-s')];subs={};salvarLanc();mostrar(atual)}
+ else if(a==='rem'){L[i].splice(j,1);delete subs[k];salvarLanc();mostrar(atual)}
+ else if(a==='subs'){if(subs[k]&&subs[k].carregando)return;if(subs[k]){delete subs[k];mostrar(atual);return}pedirSubs(i,j)}
+ else if(a==='troca'){var s=subs[k];if(!s||!s.itens)return;L[i][j]=s.itens[+b.getAttribute('data-s')];subs={};salvarLanc();mostrar(atual)}
+ else if(a==='copiar-sub'){if(subs[k]&&subs[k].prompt)copiar(subs[k].prompt)}
  else if(a==='importar-sub'){usarResposta(i,j)}
  else if(a==='fechar-sub'){fecharSub(i,j)}
 });
